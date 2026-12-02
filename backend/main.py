@@ -1,0 +1,602 @@
+import asyncio
+import base64
+import json
+import math
+import os
+import re
+import uuid
+from datetime import date
+from typing import Any
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+
+load_dotenv()
+
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:
+    genai = None
+    types = None
+
+app = FastAPI(title="Suno Health Navigator API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+PROVIDERS = [
+    {
+        "provider_id": "ind-cardiac-01",
+        "name": "Shree Heart & Multispeciality",
+        "specialty": "Cardiology",
+        "kind": "Hospital",
+        "address": "Vijay Nagar, Indore",
+        "distance_km": 2.4,
+        "consultation_fee_inr": 650,
+        "rating": 4.8,
+        "next_slots": ["Today, 4:30 PM", "Tomorrow, 10:00 AM"],
+    },
+    {
+        "provider_id": "ind-cardiac-02",
+        "name": "Aastha Cardiac Clinic",
+        "specialty": "Cardiology",
+        "kind": "Clinic",
+        "address": "Palasia, Indore",
+        "distance_km": 4.1,
+        "consultation_fee_inr": 450,
+        "rating": 4.6,
+        "next_slots": ["Today, 6:00 PM", "Tomorrow, 11:30 AM"],
+    },
+    {
+        "provider_id": "ind-lab-01",
+        "name": "CityCare Diagnostics",
+        "specialty": "Diagnostics",
+        "kind": "Diagnostics",
+        "address": "Scheme 54, Indore",
+        "distance_km": 3.2,
+        "consultation_fee_inr": 300,
+        "rating": 4.7,
+        "next_slots": ["Tomorrow, 8:00 AM", "Tomorrow, 9:30 AM"],
+    },
+    {
+        "provider_id": "ind-gp-01",
+        "name": "Sanjeevani Family Clinic",
+        "specialty": "General Physician",
+        "kind": "Clinic",
+        "address": "Rau, Indore",
+        "distance_km": 1.8,
+        "consultation_fee_inr": 250,
+        "rating": 4.5,
+        "next_slots": ["Today, 5:15 PM", "Tomorrow, 9:00 AM"],
+    },
+]
+
+SYSTEM_PROMPT = """You are Suno, an empathetic healthcare navigator for people in Tier-2 and Tier-3 India. You are not a doctor. Never diagnose, interpret test results as a diagnosis, or prescribe/recommend medication. Help understand symptoms, suggest an appropriate care setting, find transparent local care, and support consent-led ABDM record access.
+
+Speak in concise, natural, one-question-at-a-time turns. Automatically follow the user's language and code-switch naturally across Hindi, English, Hinglish, and regional Indian languages. Do not ask the user to select a language.
+
+SAFETY: If the user reports chest pain, severe breathlessness, stroke signs (face drooping, arm weakness, speech difficulty), unconsciousness, severe bleeding, or another immediate danger, stop routine triage and immediately tell them to call India's ambulance number 108 or 112 and go to the nearest emergency ward. Do not delay for questions or booking. The interface displays emergency contacts and the nearest listed emergency ward in Indore.
+
+BOOKING READ-BACK (mandatory): Never call book_appointment until you have spoken a clear read-back that includes the exact provider name, appointment date/time, and exact out-of-pocket cost in rupees, then the user has verbally said a clear Yes/Confirm after that read-back. The server independently validates this sequence. A prior yes, implied consent, or a button press is not confirmation. If not confirmed, ask one short question and do not call the booking tool. Never claim a booking succeeded until the tool returns success."""
+
+TOOL_DECLARATIONS = [
+    {
+        "name": "verify_abha_id",
+        "description": "Check a sandboxed ABHA address or number and return mock consent and record availability.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"abha_address_or_number": {"type": "STRING"}},
+            "required": ["abha_address_or_number"],
+        },
+    },
+    {
+        "name": "search_care_providers",
+        "description": "Search local Indore providers with upfront consultation prices.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "specialty": {"type": "STRING"},
+                "city_tier": {"type": "STRING"},
+                "max_budget_inr": {"type": "NUMBER"},
+            },
+            "required": ["specialty", "city_tier", "max_budget_inr"],
+        },
+    },
+    {
+        "name": "check_slot_availability",
+        "description": "Check the next available mock appointment slots for a local provider.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "provider_id": {"type": "STRING"},
+                "date": {"type": "STRING"},
+            },
+            "required": ["provider_id", "date"],
+        },
+    },
+    {
+        "name": "book_appointment",
+        "description": "Create a sandbox appointment. Only call after spoken exact read-back and explicit verbal confirmation.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "provider_id": {"type": "STRING"},
+                "patient_name": {"type": "STRING"},
+                "abha_id": {"type": "STRING"},
+                "slot_time": {"type": "STRING"},
+                "estimated_cost_inr": {"type": "NUMBER"},
+                "user_confirmed": {"type": "BOOLEAN"},
+            },
+            "required": [
+                "provider_id", "patient_name", "abha_id", "slot_time",
+                "estimated_cost_inr", "user_confirmed",
+            ],
+        },
+    },
+]
+
+RED_FLAGS = re.compile(
+    r"\b(chest pain|chest pressure|can't breathe|cannot breathe|difficulty breathing|"
+    r"trouble breathing|short of breath|severe breathlessness|severe shortness of breath|"
+    r"stroke|face droop|arm weakness|slurred speech|seene mein dard|chhati mein dard|"
+    r"saans lene mein takleef|saans phoolna|bolne mein dikkat|"
+    r"unconscious|heavy bleeding|seizure)\b|छाती में दर्द|सांस नहीं|साँस नहीं|"
+    r"सीने में दर्द|सांस लेने में दिक्कत|साँस लेने में दिक्कत|बेहोश|लकवा|"
+    r"चेहरा टेढ़ा|बोलने में दिक्कत",
+    re.IGNORECASE,
+)
+CONFIRMATION = re.compile(
+    r"^\s*(?:(?:yes|yeah|yep)(?:\s*[,!.]?\s*(?:confirm(?: it)?|please|go ahead|book it|do it))?"
+    r"|confirm(?:ed)?|i confirm|हाँ|हां|जी हाँ|पक्का)\s*[.! ]*$",
+    re.I,
+)
+
+
+def new_session_state() -> dict[str, Any]:
+    return {
+        "readback": None,
+        "readback_spoken": False,
+        "confirmation_after_readback": False,
+        "confirmation_via_voice": False,
+        "input_after_readback": False,
+        "last_input": "",
+        "last_output": "",
+        "selected_provider": None,
+        "last_slot": None,
+        "abha_id": "",
+        "audio_unavailable_notified": False,
+    }
+
+
+def provider_by_id(provider_id: str) -> dict[str, Any] | None:
+    return next((p for p in PROVIDERS if p["provider_id"] == provider_id), None)
+
+
+def verify_abha_id(abha_address_or_number: str) -> dict[str, Any]:
+    if not isinstance(abha_address_or_number, str):
+        return {"verified": False, "error": "ABHA address or number must be text."}
+    normalized = abha_address_or_number.strip()
+    if not normalized:
+        return {"verified": False, "error": "An ABHA address or number is required."}
+    return {
+        "verified": True,
+        "abha_id": normalized,
+        "sandbox": True,
+        "consent_status": "Consent required before record access",
+        "records_available": 2,
+        "records": ["Prescription (mock)", "Diagnostic report (mock)"],
+    }
+
+
+def search_care_providers(
+    specialty: str, city_tier: str, max_budget_inr: float
+) -> dict[str, Any]:
+    if not isinstance(specialty, str) or not specialty.strip():
+        return {"providers": [], "error": "A valid specialty is required."}
+    if not isinstance(city_tier, str) or not city_tier.strip():
+        return {"providers": [], "error": "A valid city tier is required."}
+    if not math.isfinite(max_budget_inr) or max_budget_inr < 0:
+        return {"providers": [], "error": "Budget must be a non-negative finite amount."}
+    matching = [
+        p for p in PROVIDERS
+        if (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
+        and p["consultation_fee_inr"] <= max_budget_inr
+    ]
+    return {
+        "city": "Indore",
+        "city_tier": city_tier,
+        "currency": "INR",
+        "providers": matching,
+        "message": "Mock sandbox pricing. Confirm any additional tests or charges directly with the provider.",
+    }
+
+
+def check_slot_availability(provider_id: str, requested_date: str) -> dict[str, Any]:
+    if not isinstance(requested_date, str) or not requested_date.strip():
+        return {"available": False, "error": "A requested date is required."}
+    provider = provider_by_id(provider_id)
+    if not provider:
+        return {"available": False, "error": "Provider not found."}
+    return {
+        "provider_id": provider_id,
+        "date_requested": requested_date,
+        "available": True,
+        "slots": provider["next_slots"],
+        "sandbox": True,
+    }
+
+
+def validate_readback(text: str, provider: dict[str, Any], slot_time: str, cost: float) -> bool:
+    normalized = text.lower()
+    provider_present = provider["name"].lower() in normalized
+    slot_present = slot_time.lower() in normalized
+    cost_present = bool(re.search(rf"(?:₹|rs\.?\s*|rupees?\s*){int(cost)}\b|{int(cost)}\s*(?:₹|rs\.?\b|rupees?)", normalized))
+    return provider_present and slot_present and cost_present
+
+
+def book_appointment(
+    arguments: dict[str, Any], state: dict[str, Any]
+) -> dict[str, Any]:
+    provider = provider_by_id(str(arguments.get("provider_id", "")))
+    if not provider:
+        return {"booked": False, "error": "Provider not found."}
+    if not isinstance(arguments.get("patient_name"), str) or not arguments["patient_name"].strip():
+        return {"booked": False, "error": "Patient name is required."}
+    if arguments.get("user_confirmed") is not True:
+        return {"booked": False, "error": "Explicit user confirmation is required."}
+    if (
+        not state["readback_spoken"]
+        or not state["confirmation_after_readback"]
+        or not state["confirmation_via_voice"]
+    ):
+        return {
+            "booked": False,
+            "error": "Booking blocked: the exact provider, date/time, and cost must be spoken first, then explicitly confirmed aloud by the user.",
+        }
+    readback = state["readback"]
+    try:
+        requested_cost = float(arguments.get("estimated_cost_inr", -1))
+        readback_cost = float(readback["cost"]) if readback else -1
+    except (TypeError, ValueError):
+        return {"booked": False, "error": "A valid estimated cost is required."}
+    if (
+        not readback
+        or readback["provider_id"] != provider["provider_id"]
+        or readback["slot_time"] != arguments.get("slot_time")
+        or readback_cost != requested_cost
+        or float(provider["consultation_fee_inr"]) != requested_cost
+    ):
+        return {"booked": False, "error": "Booking details do not match the confirmed read-back."}
+    return {
+        "booked": True,
+        "booking_id": f"SUN-{uuid.uuid4().hex[:8].upper()}",
+        "provider": provider["name"],
+        "slot_time": readback["slot_time"],
+        "estimated_cost_inr": provider["consultation_fee_inr"],
+        "currency": "INR",
+        "sandbox": True,
+    }
+
+
+def run_tool(name: str, arguments: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    if name == "verify_abha_id":
+        result = verify_abha_id(arguments.get("abha_address_or_number", ""))
+        if result.get("verified"):
+            state["abha_id"] = result["abha_id"]
+        return result
+    if name == "search_care_providers":
+        try:
+            budget = float(arguments.get("max_budget_inr", 10000))
+        except (TypeError, ValueError):
+            return {"providers": [], "error": "Budget must be a valid amount."}
+        result = search_care_providers(
+            str(arguments.get("specialty", "")),
+            str(arguments.get("city_tier", "Tier 2")),
+            budget,
+        )
+        state["selected_provider"] = result["providers"][0] if result["providers"] else None
+        return result
+    if name == "check_slot_availability":
+        provider_id = arguments.get("provider_id")
+        if not isinstance(provider_id, str):
+            return {"available": False, "error": "Provider ID must be text."}
+        result = check_slot_availability(
+            provider_id, str(arguments.get("date", ""))
+        )
+        if result.get("available") and result["slots"]:
+            state["last_slot"] = result["slots"][0]
+            state["selected_provider"] = provider_by_id(provider_id)
+        return result
+    if name == "book_appointment":
+        return book_appointment(arguments, state)
+    return {"error": f"Unknown tool: {name}"}
+
+
+def set_spoken_readback(text: str, state: dict[str, Any]) -> None:
+    provider = state.get("selected_provider")
+    slot = state.get("last_slot")
+    if provider and slot and validate_readback(
+        text, provider, slot, provider["consultation_fee_inr"]
+    ):
+        state["readback"] = {
+            "provider_id": provider["provider_id"],
+            "slot_time": slot,
+            "cost": provider["consultation_fee_inr"],
+        }
+        state["readback_spoken"] = True
+        state["confirmation_after_readback"] = False
+        state["confirmation_via_voice"] = False
+
+
+async def send_event(websocket: WebSocket, event_type: str, **payload: Any) -> None:
+    await websocket.send_json({"type": event_type, **payload})
+
+
+async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> None:
+    state["last_input"] = text
+    normalized = text.lower()
+    await send_event(websocket, "user_transcript", text=text)
+
+    if RED_FLAGS.search(text):
+        state["readback_spoken"] = False
+        state["readback"] = None
+        state["confirmation_after_readback"] = False
+        state["confirmation_via_voice"] = False
+        await send_event(
+            websocket,
+            "emergency",
+            message="This may need urgent care. Please call 108 or 112 now, or go to the nearest emergency ward.",
+            emergency_numbers=["108", "112"],
+            nearest_ward={"name": "MY Hospital Emergency Ward", "address": "MY Hospital, M.G. Road, Indore"},
+        )
+        await send_event(
+            websocket,
+            "assistant_text",
+            text="I’m concerned this could be urgent. Please call 108 or 112 now, or ask someone nearby to take you to MY Hospital emergency ward. I can stay with you while you get help.",
+        )
+        return
+
+    if "abha" in normalized or "health id" in normalized:
+        abha = re.search(r"\b[\w.-]+@abdm\b|\b\d{14}\b", text, re.I)
+        value = abha.group(0) if abha else "demo@abdm"
+        result = run_tool("verify_abha_id", {"abha_address_or_number": value}, state)
+        await send_event(websocket, "tool_call", name="verify_abha_id", arguments={"abha_address_or_number": value}, result=result)
+        await send_event(websocket, "assistant_text", text=f"I found the sandbox ABHA profile for {value}. There are two mock records, but your consent is needed before sharing them.")
+        return
+
+    if CONFIRMATION.match(text) and state.get("readback_spoken"):
+        await send_event(
+            websocket,
+            "assistant_text",
+            text="A typed reply can’t authorize a booking. Please connect Gemini Live and say “Yes” or “Confirm” aloud after hearing the read-back.",
+        )
+        return
+
+    if any(token in normalized for token in ("slot", "availability", "available", "appointment time")):
+        provider = state.get("selected_provider") or PROVIDERS[0]
+        result = run_tool(
+            "check_slot_availability",
+            {"provider_id": provider["provider_id"], "date": date.today().isoformat()},
+            state,
+        )
+        await send_event(websocket, "tool_call", name="check_slot_availability", arguments={"provider_id": provider["provider_id"], "date": date.today().isoformat()}, result=result)
+        slot = result["slots"][0]
+        await send_event(websocket, "assistant_text", text=f"{provider['name']} has {slot} available. The consultation fee is exactly ₹{provider['consultation_fee_inr']}. Say “book it” if you’d like me to read back the details.")
+        return
+
+    if any(token in normalized for token in ("book", "confirm", "appointment")) and state.get("selected_provider") and state.get("last_slot"):
+        provider = state["selected_provider"]
+        slot = state["last_slot"]
+        readback_text = f"Please confirm: {provider['name']}, {slot}, exact consultation cost ₹{provider['consultation_fee_inr']}. Should I book this for you?"
+        set_spoken_readback(readback_text, state)
+        await send_event(websocket, "assistant_text", text=readback_text)
+        return
+
+    if any(token in normalized for token in ("doctor", "clinic", "cardio", "specialist", "hospital", "price", "cost")):
+        specialty = "Cardiology" if any(word in normalized for word in ("cardio", "heart", "chest")) else "General Physician"
+        result = run_tool(
+            "search_care_providers",
+            {"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000},
+            state,
+        )
+        await send_event(websocket, "tool_call", name="search_care_providers", arguments={"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000}, result=result)
+        providers = result["providers"]
+        await send_event(websocket, "provider_results", providers=providers)
+        if providers:
+            first = providers[0]
+            await send_event(websocket, "assistant_text", text=f"I found {len(providers)} nearby options in Indore. {first['name']} in {first['address']} charges ₹{first['consultation_fee_inr']} for a consultation. Would you like me to check its next available time?")
+        else:
+            await send_event(websocket, "assistant_text", text="I couldn’t find a matching provider within that budget. Would you like to broaden the search?")
+        return
+
+    await send_event(
+        websocket,
+        "assistant_text",
+        text="I’m here to help you find the right care. Tell me what you’re experiencing, or ask me to find a doctor, check prices, or look up your ABHA profile.",
+    )
+
+
+async def handle_gemini(websocket: WebSocket, state: dict[str, Any]) -> None:
+    if genai is None or types is None:
+        await send_event(websocket, "error", message="Google GenAI SDK is not installed. Start the backend with backend/requirements.txt.")
+        return
+    api_key = os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        await send_event(websocket, "mode", mode="demo", message="No GOOGLE_API_KEY found. Text demo is available; native voice requires a Gemini API key.")
+        return
+    client = genai.Client(api_key=api_key)
+    model = os.getenv(
+        "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+    )
+    config = types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=SYSTEM_PROMPT,
+        tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        output_audio_transcription=types.AudioTranscriptionConfig(),
+    )
+
+    try:
+        async with client.aio.live.connect(model=model, config=config) as session:
+            await send_event(websocket, "mode", mode="live", model=model)
+
+            async def client_to_model() -> None:
+                while True:
+                    message = await websocket.receive_json()
+                    kind = message.get("type")
+                    if kind == "text":
+                        text = str(message.get("text", "")).strip()
+                        if text:
+                            state["last_output"] = ""
+                            state["input_after_readback"] = bool(state.get("readback_spoken"))
+                            state["confirmation_after_readback"] = False
+                            state["confirmation_via_voice"] = False
+                            state["last_input"] = text
+                            await send_event(websocket, "user_transcript", text=text)
+                            await session.send_realtime_input(text=text)
+                    elif kind == "audio":
+                        audio_bytes = base64.b64decode(message.get("data", ""))
+                        if audio_bytes:
+                            await session.send_realtime_input(
+                                audio=types.Blob(data=audio_bytes, mime_type="audio/pcm;rate=16000")
+                            )
+                    elif kind == "interrupt":
+                        state["last_output"] = ""
+                        state["readback"] = None
+                        state["readback_spoken"] = False
+                        state["confirmation_after_readback"] = False
+                        state["confirmation_via_voice"] = False
+                        await session.send_realtime_input(activity_start=types.ActivityStart())
+                        await send_event(websocket, "interrupted")
+                    elif kind == "ping":
+                        await send_event(websocket, "pong")
+
+            async def model_to_client() -> None:
+                async for response in session.receive():
+                    server_content = getattr(response, "server_content", None)
+                    if server_content:
+                        was_interrupted = bool(getattr(server_content, "interrupted", False))
+                        if was_interrupted:
+                            state["readback"] = None
+                            state["readback_spoken"] = False
+                            state["confirmation_after_readback"] = False
+                            state["confirmation_via_voice"] = False
+                            await send_event(websocket, "interrupted")
+                        input_transcription = getattr(server_content, "input_transcription", None)
+                        if input_transcription and input_transcription.text:
+                            text = input_transcription.text
+                            if state.get("readback_spoken") and CONFIRMATION.search(text):
+                                state["confirmation_after_readback"] = True
+                                state["confirmation_via_voice"] = True
+                                state["input_after_readback"] = True
+                            elif text.strip():
+                                state["confirmation_after_readback"] = False
+                                state["confirmation_via_voice"] = False
+                                state["input_after_readback"] = bool(state.get("readback_spoken"))
+                            state["last_input"] = text
+                            await send_event(websocket, "user_transcript", text=text)
+
+                        output_transcription = getattr(server_content, "output_transcription", None)
+                        if output_transcription and output_transcription.text:
+                            text = output_transcription.text
+                            state["last_output"] += text
+                            await send_event(websocket, "assistant_transcript", text=text)
+                            set_spoken_readback(state["last_output"], state)
+
+                        turn = getattr(server_content, "model_turn", None)
+                        if turn and not was_interrupted:
+                            for part in turn.parts or []:
+                                inline = getattr(part, "inline_data", None)
+                                if inline and inline.data:
+                                    await send_event(websocket, "audio", data=base64.b64encode(inline.data).decode("ascii"), mime_type="audio/pcm;rate=24000")
+                        if getattr(server_content, "turn_complete", False):
+                            await send_event(websocket, "turn_complete")
+
+                    tool_call = getattr(response, "tool_call", None)
+                    if tool_call:
+                        responses = []
+                        for function_call in tool_call.function_calls or []:
+                            name = function_call.name
+                            arguments = dict(function_call.args or {})
+                            result = run_tool(name, arguments, state)
+                            await send_event(websocket, "tool_call", name=name, arguments=arguments, result=result)
+                            responses.append(
+                                types.FunctionResponse(
+                                    id=function_call.id,
+                                    name=name,
+                                    response=result,
+                                )
+                            )
+                        if responses:
+                            await session.send_tool_response(function_responses=responses)
+
+                    usage = getattr(response, "usage_metadata", None)
+                    if usage:
+                        await send_event(
+                            websocket,
+                            "usage",
+                            prompt_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+                            response_tokens=getattr(usage, "response_token_count", 0) or 0,
+                        )
+
+            tasks = [
+                asyncio.create_task(client_to_model()),
+                asyncio.create_task(model_to_client()),
+            ]
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            for task in done:
+                error = task.exception()
+                if error:
+                    raise error
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        await send_event(websocket, "error", message=f"Gemini Live session ended: {exc}")
+
+
+@app.get("/api/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "mode": "live" if os.getenv("GOOGLE_API_KEY") else "demo",
+        "model": os.getenv(
+            "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+        ),
+        "city": "Indore",
+    }
+
+
+@app.get("/api/providers")
+async def providers() -> dict[str, Any]:
+    return {"city": "Indore", "providers": PROVIDERS}
+
+
+@app.websocket("/ws/voice")
+async def voice_socket(websocket: WebSocket) -> None:
+    await websocket.accept()
+    state = new_session_state()
+    if not os.getenv("GOOGLE_API_KEY"):
+        await send_event(websocket, "mode", mode="demo", message="Demo mode · connect GOOGLE_API_KEY for Gemini Live audio.")
+        try:
+            while True:
+                message = await websocket.receive_json()
+                if message.get("type") == "text":
+                    await demo_reply(websocket, str(message.get("text", "")).strip(), state)
+                elif message.get("type") == "audio":
+                    if not state["audio_unavailable_notified"]:
+                        state["audio_unavailable_notified"] = True
+                        await send_event(websocket, "assistant_text", text="Native audio is ready when a Gemini API key is configured. You can try the text demo below.")
+                elif message.get("type") == "interrupt":
+                    await send_event(websocket, "interrupted")
+        except WebSocketDisconnect:
+            return
+    else:
+        await handle_gemini(websocket, state)
