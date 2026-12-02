@@ -32,6 +32,28 @@ app.add_middleware(
 
 PROVIDERS = [
     {
+        "provider_id": "bhr-gp-01",
+        "name": "District Hospital & Family Care Clinic",
+        "specialty": "General Medicine",
+        "kind": "Clinic",
+        "address": "Civil Lines, Bahraich, Uttar Pradesh",
+        "distance_km": 1.2,
+        "consultation_fee_inr": 150,
+        "rating": 4.5,
+        "next_slots": ["Today, 6:30 PM", "Tomorrow, 10:30 AM"],
+    },
+    {
+        "provider_id": "bhr-gp-02",
+        "name": "Awadh Care & ENT Clinic",
+        "specialty": "General Medicine & ENT",
+        "kind": "Clinic",
+        "address": "Hospital Road, Ghantaghar, Bahraich",
+        "distance_km": 2.0,
+        "consultation_fee_inr": 200,
+        "rating": 4.6,
+        "next_slots": ["Today, 7:15 PM", "Tomorrow, 11:00 AM"],
+    },
+    {
         "provider_id": "ind-cardiac-01",
         "name": "Shree Heart & Multispeciality",
         "specialty": "Cardiology",
@@ -81,7 +103,7 @@ SYSTEM_PROMPT = """You are HealNav AI, an empathetic healthcare navigator for pe
 
 Speak in concise, natural, one-question-at-a-time turns. Automatically follow the user's language and code-switch naturally across Hindi, English, Hinglish, and regional Indian languages. Do not ask the user to select a language.
 
-SAFETY: If the user reports chest pain, severe breathlessness, stroke signs (face drooping, arm weakness, speech difficulty), unconsciousness, severe bleeding, or another immediate danger, stop routine triage and immediately tell them to call India's ambulance number 108 or 112 and go to the nearest emergency ward. Do not delay for questions or booking. The interface displays emergency contacts and the nearest listed emergency ward in Indore.
+SAFETY: If the user reports chest pain, severe breathlessness, stroke signs (face drooping, arm weakness, speech difficulty), unconsciousness, severe bleeding, or another immediate danger, stop routine triage and immediately tell them to call India's ambulance number 108 or 112 and go to the nearest emergency ward. Do not delay for questions or booking. The interface displays emergency contacts and the nearest listed emergency ward in the user's city.
 
 BOOKING READ-BACK (mandatory): Never call book_appointment until you have spoken a clear read-back that includes the exact provider name, appointment date/time, and exact out-of-pocket cost in rupees, then the user has verbally said a clear Yes/Confirm after that read-back. The server independently validates this sequence. A prior yes, implied consent, or a button press is not confirmation. If not confirmed, ask one short question and do not call the booking tool. Never claim a booking succeeded until the tool returns success."""
 
@@ -209,7 +231,7 @@ def search_care_providers(
         and p["consultation_fee_inr"] <= max_budget_inr
     ]
     return {
-        "city": "Indore",
+        "city": city,
         "city_tier": city_tier,
         "currency": "INR",
         "providers": matching,
@@ -570,13 +592,13 @@ async def health() -> dict[str, Any]:
         "model": os.getenv(
             "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
         ),
-        "city": "Indore",
+        "city": city,
     }
 
 
 @app.get("/api/providers")
 async def providers() -> dict[str, Any]:
-    return {"city": "Indore", "providers": PROVIDERS}
+    return {"city": city, "providers": PROVIDERS}
 
 
 @app.websocket("/ws/voice")
