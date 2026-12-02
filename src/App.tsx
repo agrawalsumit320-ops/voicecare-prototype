@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Activity, ArrowUpRight, AudioLines, BadgeCheck, CalendarDays, Check,
-  ChevronDown, CircleHelp, Clock3, IndianRupee, Mic,
+  ChevronDown, CircleHelp, Clock3, FileText, IndianRupee, Mic, Paperclip,
   PhoneCall, Settings, ShieldCheck, Sparkles, Stethoscope, X
 } from "lucide-react";
 
@@ -40,6 +40,23 @@ const API_BASE = import.meta.env.VITE_API_URL || "https://healnav-ai.onrender.co
 const API_WS = `${API_BASE.replace(/^http/, "ws").replace(/\/+$/, "")}/ws/voice`;
 const initialGeminiKey = localStorage.getItem("healnav-gemini-api-key") || import.meta.env.VITE_GEMINI_API_KEY || "";
 
+function getJourneyCosts(consultationFee: number, distanceKm: number) {
+  const travelFare = Math.max(60, Math.round((45 + distanceKm * 25) / 10) * 10);
+  const labTests = 600;
+  const medicines = 300;
+  return {
+    consultation: consultationFee,
+    labTests,
+    medicines,
+    travelFare,
+    total: consultationFee + labTests + medicines + travelFare
+  };
+}
+
+function isCareJourneyRequest(text: string) {
+  return /\b(doctor|clinic|specialist|find care|find a doctor|search for|pain|ache|fever|cough|cold|sore throat|rash|dizz(?:y|iness)|nausea|vomit|injury|symptom|sick|unwell|breathing|headache|diarrh(?:ea|oea))\b/i.test(text);
+}
+
 function formatTime() {
   return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date());
 }
@@ -71,6 +88,8 @@ function App() {
   const [demoHint, setDemoHint] = useState(false);
   const [bookingRequest, setBookingRequest] = useState<Provider | null>(null);
   const [bookedProvider, setBookedProvider] = useState<Provider | null>(null);
+  const [journeyVisible, setJourneyVisible] = useState(false);
+  const [triageFile, setTriageFile] = useState<File | null>(null);
   const [abhaConsent, setAbhaConsent] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -138,6 +157,7 @@ function App() {
       case "user_transcript":
         setUserCaption(data.text || "");
         setCaption("");
+        if (isCareJourneyRequest(data.text || "")) setJourneyVisible(true);
         updateVoiceState("thinking");
         break;
       case "assistant_transcript":
@@ -160,13 +180,17 @@ function App() {
         break;
       case "provider_results":
         setProviders(data.providers || []);
+        if (data.providers?.length) setJourneyVisible(true);
         break;
       case "tool_call":
         if (data.name === "verify_abha_id") {
           setAbha(data.result || null);
           setAbhaConsent(false);
         }
-        if (data.name === "search_care_providers") setProviders(data.result?.providers || []);
+        if (data.name === "search_care_providers") {
+          setProviders(data.result?.providers || []);
+          if (data.result?.providers?.length) setJourneyVisible(true);
+        }
         break;
       case "booking_receipt":
         setBooking(data.booking || null);
@@ -176,6 +200,7 @@ function App() {
         setAbha(null);
         setBooking(null);
         setEmergency(data as Emergency);
+        setJourneyVisible(true);
         break;
       case "usage":
         setTokens({ prompt: data.prompt_tokens || 0, response: data.response_tokens || 0 });
@@ -213,6 +238,7 @@ function App() {
   const sendMessage = (text: string) => {
     const message = text.trim();
     if (!message) return;
+    if (isCareJourneyRequest(message)) setJourneyVisible(true);
     setUserCaption(message);
     setCaption("");
     turnStartedRef.current = performance.now();
@@ -296,6 +322,18 @@ function App() {
     sendMessage(text);
   };
 
+  useEffect(() => {
+    if (!bookingRequest || !("speechSynthesis" in window)) return;
+    const costs = getJourneyCosts(bookingRequest.consultation_fee_inr, bookingRequest.distance_km);
+    const readBack = new SpeechSynthesisUtterance(
+      `Confirming appointment with ${bookingRequest.doctor_name} in ${city}. Estimated total journey cost is ₹${costs.total}. Shall I confirm?`
+    );
+    readBack.lang = voiceLanguage;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(readBack);
+    return () => window.speechSynthesis.cancel();
+  }, [bookingRequest, city, voiceLanguage]);
+
   const startSpeechRecognition = () => {
     const speechWindow = window as Window & {
       SpeechRecognition?: new () => SpeechRecognitionLike;
@@ -366,6 +404,7 @@ function App() {
   const stateLabel = voiceState === "listening" ? "I’m listening" : voiceState === "thinking" ? "One moment" : voiceState === "speaking" ? "HealNav AI is speaking" : "Tap to talk";
   const stateDescription = voiceState === "listening" ? "Go ahead, I’m here" : voiceState === "thinking" ? "Finding the right next step" : voiceState === "speaking" ? "You can interrupt me anytime" : "Talk naturally, in any language";
   const netPerBooking = bookingFee - sessionCost - cac;
+  const journeyCosts = getJourneyCosts(providers[0]?.consultation_fee_inr ?? 350, providers[0]?.distance_km ?? 2);
 
   return (
     <div className="app-shell">
@@ -376,6 +415,7 @@ function App() {
         </a>
         <div className="topbar-center"><span className="status-dot" /> YOUR HEALTH, HEARD</div>
         <div className="topbar-actions">
+          <span className="header-mode">{mode === "live" ? "LIVE GEMINI AGENT" : "DEMO MODE"}</span>
           <button className="settings-toggle" onClick={() => setSettingsOpen(true)} aria-label="Settings"><Settings size={17} /></button>
           <button className={`system-toggle ${panelOpen ? "active" : ""}`} onClick={() => setPanelOpen(true)}>
             <Activity size={15} /><span>System & economics</span><ArrowUpRight size={14} />
@@ -403,7 +443,7 @@ function App() {
             <div className="voice-state">{stateLabel}</div>
             <div className="voice-substate">{stateDescription}</div>
             <div className="voice-footer">
-              <span className="live-pill"><span />{mode === "live" ? "GEMINI LIVE" : "DEMO MODE"}</span>
+              <span className="live-pill"><span />{mode === "live" ? "LIVE GEMINI AGENT" : "DEMO MODE"}</span>
               <span className="secure-label"><ShieldCheck size={12} /> Private by design</span>
             </div>
           </section>
@@ -419,8 +459,12 @@ function App() {
           {demoHint && !connected && <div className="demo-note"><Sparkles size={14} /> Demo mode is ready. Add a Gemini API key in settings to enable live voice.</div>}
 
           <form className="text-demo" onSubmit={sendText}>
+            <label className="attach-file" htmlFor="care-document" aria-label="Upload prescription or report" title="Upload prescription or report">
+              <Paperclip size={16} />
+            </label>
+            <input id="care-document" className="file-input" type="file" accept="image/*,.pdf" onChange={(event) => setTriageFile(event.target.files?.[0] ?? null)} />
             <input aria-label="Type a message" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Or type a message to get started…" />
-            <button type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUpRight size={17} /></button>
+            <button className="send-message" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUpRight size={17} /></button>
           </form>
 
           <label className="mobile-location">Your city
@@ -450,7 +494,7 @@ function App() {
 
       <footer className="footer"><span>BUILT FOR BHARAT <span className="footer-star">✳</span> MADE WITH CARE</span><span>English <i>·</i> हिन्दी <i>·</i> Hinglish</span></footer>
 
-      {(providers.length > 0 || abha || booking || emergency) && (
+      {(providers.length > 0 || abha || booking || emergency || journeyVisible || triageFile) && (
         <div className="action-stack" aria-live="polite">
           {emergency && <article className="action-card emergency-card">
             <div className="action-title"><span className="emergency-icon"><PhoneCall size={16} /></span><div><small>URGENT · PLEASE ACT NOW</small><h3>Get emergency help</h3></div><button onClick={() => setEmergency(null)} aria-label="Dismiss"><X size={15} /></button></div>
@@ -459,12 +503,31 @@ function App() {
             <div className="ward"><b>Suggested emergency destination · demo estimate</b><span>{emergency.nearest_ward.name}</span><small>{emergency.nearest_ward.address}</small><small>Verify the nearest open emergency ward locally.</small></div>
           </article>}
           {providers.length > 0 && <article className="action-card providers-card">
-            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>MOCK LOCAL OPTIONS · {city.split(",")[0].toUpperCase()}</small><h3>Nearby care options</h3></div><button onClick={() => setProviders([])} aria-label="Dismiss"><X size={15} /></button></div>
+            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>MOCK LOCAL OPTIONS · {city.split(",")[0].toUpperCase()}</small><h3>Nearby care options</h3></div><button onClick={() => { setProviders([]); setJourneyVisible(false); }} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
               <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div><div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>consult · {provider.distance_km} km</small></div>
               <button className="book-provider" onClick={() => setBookingRequest(provider)}>Book Appointment</button>
             </div>)}</div>
             <div className="card-foot"><ShieldCheck size={13} /> Demo listings and estimates · verify details directly with the provider</div>
+          </article>}
+          {journeyVisible && <article className="action-card journey-card">
+            <div className="action-title"><span className="action-icon green"><IndianRupee size={15} /></span><div><small>ILLUSTRATIVE ESTIMATES · {city.split(",")[0].toUpperCase()}</small><h3>Your Guided Care Plan</h3></div></div>
+            <ol className="journey-timeline">
+              <li><span>1</span><div><b>Cab / transit</b><small>To nearby care in {city}</small></div><strong>₹{journeyCosts.travelFare}</strong></li>
+              <li><span>2</span><div><b>Doctor consultation</b><small>{providers[0]?.doctor_name ?? "Nearby clinician"} · estimate</small></div><strong>₹{journeyCosts.consultation}</strong></li>
+              <li><span>3</span><div><b>Nearby partner lab test</b><small>Illustrative local estimate</small></div><strong>₹{journeyCosts.labTests}</strong></li>
+              <li><span>4</span><div><b>Pharmacy pickup</b><small>Medicine allowance · estimate</small></div><strong>₹{journeyCosts.medicines}</strong></li>
+            </ol>
+            <div className="journey-total"><span>Total estimated journey cost</span><b>₹{journeyCosts.total}</b></div>
+            <div className="savings-badge">Cheaper partner lab nearby: Save ₹250</div>
+            <div className="card-foot"><ShieldCheck size={13} /> Prototype estimates only; providers, partner labs, pharmacies and prices are not verified.</div>
+          </article>}
+          {triageFile && <article className="action-card triage-card">
+            <div className="action-title"><span className="action-icon blue"><FileText size={15} /></span><div><small>AI TRIAGE SUMMARY · DEMO</small><h3>Document received</h3></div><button onClick={() => setTriageFile(null)} aria-label="Dismiss triage summary"><X size={15} /></button></div>
+            <div className="triage-warning">Educational triage only, not a formal diagnosis.</div>
+            <div className="triage-document"><FileText size={16} /><span>{triageFile.name}</span></div>
+            <p>This prototype has not analyzed the document. Review the report with a licensed clinician, who can explain its findings and next steps.</p>
+            <div className="card-foot"><ShieldCheck size={13} /> Your selected file stays in this browser and is not uploaded.</div>
           </article>}
           {abha && <article className="action-card abha-card">
             <div className="action-title"><span className="action-icon blue"><ShieldCheck size={15} /></span><div><small>ABDM SANDBOX · VERIFIED</small><h3>ABHA profile found</h3></div><button onClick={() => setAbha(null)} aria-label="Dismiss"><X size={15} /></button></div>
@@ -510,10 +573,10 @@ function App() {
         <section className="confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title" onClick={(event) => event.stopPropagation()}>
           <button className="modal-close" onClick={() => setBookingRequest(null)} aria-label="Close booking confirmation"><X size={17} /></button>
           <span className="modal-icon"><CalendarDays size={18} /></span>
-          <h2 id="booking-title">Request an appointment?</h2>
+          <h2 id="booking-title">Confirm appointment details</h2>
           <p>Review this demo listing before continuing. This does not contact the clinic or create a real appointment.</p>
-          <div className="modal-provider"><b>{bookingRequest.doctor_name}</b><span>{bookingRequest.specialty} · {bookingRequest.name}</span><span>{bookingRequest.address}</span><strong>Consultation estimate: ₹{bookingRequest.consultation_fee_inr}</strong></div>
-          <div className="modal-actions"><button className="modal-secondary" onClick={() => setBookingRequest(null)}>Cancel</button><button className="modal-primary" onClick={() => { setBookedProvider(bookingRequest); setBookingRequest(null); }}>Confirm demo request</button></div>
+          <div className="modal-provider"><b>{bookingRequest.doctor_name}</b><span>{bookingRequest.specialty} · {bookingRequest.name}</span><span>{bookingRequest.address}</span><strong>Estimated total journey cost: ₹{getJourneyCosts(bookingRequest.consultation_fee_inr, bookingRequest.distance_km).total}</strong></div>
+          <div className="modal-actions"><button className="modal-secondary" onClick={() => setBookingRequest(null)}>Cancel</button><button className="modal-primary" onClick={() => { setBookedProvider(bookingRequest); setBookingRequest(null); }}>Confirm Booking</button></div>
         </section>
       </div>}
 
