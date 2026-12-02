@@ -1,11 +1,17 @@
 import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
 
 from main import (
+    app,
     book_appointment,
     check_slot_availability,
+    emergency_location,
     new_session_state,
     provider_by_id,
     RED_FLAGS,
+    search_care_providers,
     set_spoken_readback,
 )
 
@@ -83,6 +89,53 @@ class EmergencyDetectionTests(unittest.TestCase):
 
     def test_non_emergency_text_does_not_match(self):
         self.assertNotRegex("I need a nearby clinic", RED_FLAGS)
+
+    def test_emergency_ward_uses_selected_city(self):
+        ward = emergency_location("Bahraich, Uttar Pradesh")
+        self.assertIn("Bahraich", ward["name"])
+        self.assertIn("Bahraich, Uttar Pradesh", ward["address"])
+
+
+class LocationAwareProviderTests(unittest.TestCase):
+    def test_bahraich_search_returns_three_local_mock_options(self):
+        result = search_care_providers("any", "Tier 2", 10000, "Bahraich, Uttar Pradesh")
+        providers = result["providers"]
+        self.assertEqual(len(providers), 3)
+        self.assertTrue(all("Bahraich" in provider["address"] for provider in providers))
+        self.assertTrue(all(300 <= provider["consultation_fee_inr"] <= 500 for provider in providers))
+        self.assertTrue(all(provider["doctor_name"] for provider in providers))
+
+    def test_unknown_city_gets_city_specific_demo_listings(self):
+        providers = search_care_providers("any", "Tier 2", 10000, "Lucknow, Uttar Pradesh")["providers"]
+        self.assertEqual(len(providers), 3)
+        self.assertTrue(all("Lucknow" in provider["address"] for provider in providers))
+
+    def test_demo_websocket_uses_configured_city_for_providers_and_emergency(self):
+        with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
+            with TestClient(app) as client:
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Lucknow, Uttar Pradesh"})
+                    self.assertEqual(websocket.receive_json()["type"], "mode")
+                    websocket.send_json({"type": "text", "text": "Find a doctor", "city": "Lucknow, Uttar Pradesh"})
+                    events = []
+                    while True:
+                        event = websocket.receive_json()
+                        events.append(event)
+                        if event["type"] == "assistant_text":
+                            break
+                    provider_event = next(event for event in events if event["type"] == "provider_results")
+                    self.assertEqual(len(provider_event["providers"]), 3)
+                    self.assertTrue(all("Lucknow" in provider["address"] for provider in provider_event["providers"]))
+
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Bahraich, Uttar Pradesh"})
+                    websocket.receive_json()
+                    websocket.send_json({"type": "text", "text": "I have chest pain", "city": "Bahraich, Uttar Pradesh"})
+                    self.assertEqual(websocket.receive_json()["type"], "user_transcript")
+                    emergency_event = websocket.receive_json()
+                    self.assertEqual(emergency_event["type"], "emergency")
+                    self.assertIn("Bahraich", emergency_event["nearest_ward"]["name"])
+                    self.assertIn("Bahraich, Uttar Pradesh", emergency_event["nearest_ward"]["address"])
 
 
 if __name__ == "__main__":
