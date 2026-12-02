@@ -418,6 +418,40 @@ def emergency_location(city: str) -> dict[str, str]:
     }
 
 
+def detect_tertiary_care(text: str) -> str | None:
+    normalized = text.lower()
+    if re.search(
+        r"leuk[ae]mia|lymphoma|cancer|oncolog|tumou?r|chemotherap|\bchemo\b|"
+        r"bone marrow transplant|stem cell transplant|कैंसर|ल्यूकेमिया",
+        normalized,
+    ):
+        return "Hemato-Oncology / Medical Oncology"
+    if re.search(
+        r"neurosurg|brain (?:tumou?r|surgery)|brain cancer|neurolog|\bneuro\b|"
+        r"दिमाग|मस्तिष्क|दिमाग का ऑपरेशन|मस्तिष्क का ऑपरेशन",
+        normalized,
+    ):
+        return "Neurosurgery / Neurology"
+    if re.search(
+        r"cardiac surgery|cardiac (?:treatment|care|condition|disease|procedure)|"
+        r"heart surgery|heart (?:failure|valve)|bypass|heart transplant|cardiothoracic|"
+        r"complex heart|दिल की सर्जरी|दिल का ऑपरेशन|दिल की बीमारी|हृदय",
+        normalized,
+    ):
+        return "Cardiology / Cardiothoracic Surgery"
+    if re.search(r"transplant|प्रत्यारोपण", normalized):
+        return "Transplant Medicine"
+    if re.search(
+        r"speciali[sz]ed treatment|super[- ]special|tertiary care|"
+        r"इलाज कहाँ|इलाज कहां|कहाँ इलाज|कहां इलाज|कितना खर्च|कितना खर्चा|"
+        r"ilaj kaha|ilaj kahaan|kitna kharcha|kitna kharch|"
+        r"treatment (?:where|cost)|where (?:to get|can i get) treatment",
+        normalized,
+    ):
+        return "Relevant Super-Specialty (confirm with a clinician)"
+    return None
+
+
 async def demo_reply(
     websocket: WebSocket, text: str, state: dict[str, Any], city: str = DEFAULT_CITY
 ) -> None:
@@ -453,6 +487,21 @@ async def demo_reply(
         await send_event(websocket, "assistant_text", text=f"I found the sandbox ABHA profile for {value}. There are two mock records, but your consent is needed before sharing them.")
         return
 
+    tertiary_specialty = detect_tertiary_care(text)
+    if tertiary_specialty:
+        await send_event(
+            websocket,
+            "tertiary_referral",
+            specialty=tertiary_specialty,
+            city=state["city"],
+        )
+        await send_event(
+            websocket,
+            "assistant_text",
+            text=f"For this complex-care question, start with {tertiary_specialty} at a tertiary-care center. I’ve shown an illustrative referral and cost-planning card for {state['city'].split(',')[0]}; confirm the right department, availability, travel, and costs directly with the hospital. This is educational care navigation, not a diagnosis.",
+        )
+        return
+
     if CONFIRMATION.match(text) and state.get("readback_spoken"):
         await send_event(
             websocket,
@@ -481,7 +530,11 @@ async def demo_reply(
         await send_event(websocket, "assistant_text", text=readback_text)
         return
 
-    if any(token in normalized for token in ("doctor", "clinic", "cardio", "specialist", "hospital", "price", "cost")):
+    if any(token in normalized for token in (
+        "doctor", "clinic", "cardio", "specialist", "hospital", "price", "cost",
+        "डॉक्टर", "क्लिनिक", "अस्पताल", "doctor chahiye", "doctor dikha",
+        "doctor dikhana", "doctor kaha", "doctor kahan", "clinic kaha",
+    )):
         specialty = "Cardiology" if any(word in normalized for word in ("cardio", "heart", "chest")) else "any"
         result = run_tool(
             "search_care_providers",

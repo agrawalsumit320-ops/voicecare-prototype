@@ -124,7 +124,7 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .footer i { font-style: normal; color: #d2a27b; margin: 0 4px; }
 .footer-star { color: #d19b69; margin: 0 5px; }
 
-.action-stack { position: fixed; z-index: 5; right: 24px; bottom: 69px; width: min(390px, calc(100vw - 32px)); max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; animation: slidein .3s both; scrollbar-width: thin; }
+.action-stack { position: fixed; z-index: 5; right: 24px; bottom: 69px; width: min(520px, calc(100vw - 32px)); max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; animation: slidein .3s both; scrollbar-width: thin; }
 .action-card { background: rgba(255,255,255,.97); border: 1px solid #e1e8e0; border-radius: 11px; box-shadow: 0 12px 35px rgba(35,59,43,.13); padding: 15px 16px; }
 .action-title { display: flex; align-items: center; gap: 10px; }
 .action-title > div:nth-child(2) { flex: 1; min-width: 0; }
@@ -152,6 +152,20 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .journey-total b { color: #345f47; font-size: 16px; }
 .savings-badge { width: fit-content; margin-bottom: 10px; padding: 6px 8px; border-radius: 20px; color: #34704c; background: #e9f5e9; font-size: 9px; font-weight: 600; }
 .triage-warning { margin-top: 13px; padding: 9px 10px; border: 1px solid #f1dfab; border-radius: 7px; color: #725b24; background: #fff7dc; font-size: 10px; font-weight: 600; }
+.tertiary-card h4 { margin: 14px 0 7px; color: #66776c; font-size: 10px; }
+.referral-specialty, .referral-route, .referral-scheme { color: #76857b; font-size: 9px; line-height: 1.55; }
+.referral-specialty { margin: 11px 0; }
+.referral-centers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.referral-center { display: flex; min-width: 0; flex-direction: column; gap: 5px; padding: 9px; border: 1px solid #edf0ec; border-radius: 7px; background: #fbfcf9; }
+.referral-center b { color: #4a5b50; font-size: 10px; }
+.referral-center span, .referral-center small { color: #829087; font-size: 8px; line-height: 1.4; }
+.referral-route { margin: 11px 0; padding: 9px; border-radius: 7px; background: #f5f7f3; }
+.referral-costs { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.referral-costs li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f0f2ef; color: #7a887f; font-size: 8px; }
+.referral-costs b { color: #526e5a; text-align: right; white-space: nowrap; }
+.referral-costs .referral-total { color: #4b5e51; font-weight: 600; }
+.referral-costs .referral-total b { color: #345f47; }
+.referral-scheme { padding: 9px; border: 1px solid #e8eee7; border-radius: 7px; background: #f6f9f5; }
 .triage-document { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: #56675d; font-size: 10px; }
 .triage-document span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .triage-card > p { margin: 9px 0 11px; color: #7e8d83; font-size: 10px; line-height: 1.55; }
@@ -163,6 +177,7 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .provider-price small { display: block; font-size: 8px; color: #9aa49c; }
 .book-provider, .consent-button { grid-column: 2 / -1; justify-self: start; border: 1px solid #dce8dd; border-radius: 6px; color: #47745b; background: #f3f8f2; padding: 6px 9px; font-size: 9px; font-weight: 600; }
 .book-provider:hover, .consent-button:hover { background: #e9f3e9; }
+.journey-book { display: block; margin: 0 0 10px; }
 .card-foot { border-top: 1px solid #edf0ec; padding-top: 9px; display: flex; gap: 5px; align-items: center; color: #929e95; font-size: 8px; }
 .card-foot svg { color: #79a087; }
 .abha-detail { border-top: 1px solid #edf0ec; padding-top: 12px; margin-top: 12px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
@@ -208,6 +223,7 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .modal-primary, .modal-secondary { border-radius: 6px; padding: 9px 12px; font-size: 10px; font-weight: 600; }
 .modal-primary { border: 1px solid #3e7055; color: #fff; background: #47745b; }
 .modal-primary:hover { background: #345f47; }
+.modal-primary:disabled { border-color: #9aa79d; background: #9aa79d; cursor: wait; }
 .modal-secondary { border: 1px solid #e0e8e0; color: #718077; background: #fff; }
 .modal-done { display: block; margin: 18px 0 0 auto; }
 .modal-field { display: grid; gap: 6px; margin-top: 14px; color: #607066; font-size: 10px; font-weight: 600; }
@@ -291,6 +307,12 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
   .desktop-break { display: none; }
   .footer { height: 45px; padding: 0 17px; font-size: 7px; }
   .action-stack { bottom: 57px; right: 12px; width: min(370px, calc(100vw - 24px)); }
+  .provider-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .provider-price { grid-column: 2; text-align: left; }
+  .provider-price small { display: inline; margin-left: 5px; }
+  .book-provider { grid-column: 2; }
+  .referral-centers { grid-template-columns: 1fr; }
+  .referral-costs li { font-size: 9px; }
   .system-panel { padding: 21px 18px 16px; }
 }
 @media (max-width: 390px) {
