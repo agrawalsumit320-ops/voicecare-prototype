@@ -4,7 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        suno: {
+        HealNav AI: {
           ink: "#202d28",
           green: "#245c4b",
           mint: "#e8f2ed"

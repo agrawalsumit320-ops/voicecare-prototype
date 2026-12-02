@@ -1,4 +1,4 @@
-# Suno — voice-first care navigation
+# HealNav AI — voice-first care navigation
 
 A full-stack prototype for conversational healthcare navigation in Indore. The patient experience is centered on microphone-first interaction; the secondary panel exposes tool payloads, audio/token telemetry, and editable unit-economics assumptions.
 

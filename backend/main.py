@@ -21,7 +21,7 @@ except ImportError:
     genai = None
     types = None
 
-app = FastAPI(title="Suno Health Navigator API", version="0.1.0")
+app = FastAPI(title="HealNav AI Health Navigator API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
@@ -77,7 +77,7 @@ PROVIDERS = [
     },
 ]
 
-SYSTEM_PROMPT = """You are Suno, an empathetic healthcare navigator for people in Tier-2 and Tier-3 India. You are not a doctor. Never diagnose, interpret test results as a diagnosis, or prescribe/recommend medication. Help understand symptoms, suggest an appropriate care setting, find transparent local care, and support consent-led ABDM record access.
+SYSTEM_PROMPT = """You are HealNav AI, an empathetic healthcare navigator for people in Tier-2 and Tier-3 India. You are not a doctor. Never diagnose, interpret test results as a diagnosis, or prescribe/recommend medication. Help understand symptoms, suggest an appropriate care setting, find transparent local care, and support consent-led ABDM record access.
 
 Speak in concise, natural, one-question-at-a-time turns. Automatically follow the user's language and code-switch naturally across Hindi, English, Hinglish, and regional Indian languages. Do not ask the user to select a language.
 

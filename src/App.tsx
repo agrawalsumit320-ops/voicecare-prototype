@@ -270,16 +270,16 @@ function App() {
     else void startMicrophone();
   };
 
-  const stateLabel = voiceState === "listening" ? "I’m listening" : voiceState === "thinking" ? "One moment" : voiceState === "speaking" ? "Suno is speaking" : "Tap to talk";
+  const stateLabel = voiceState === "listening" ? "I’m listening" : voiceState === "thinking" ? "One moment" : voiceState === "speaking" ? "HealNav AI is speaking" : "Tap to talk";
   const stateDescription = voiceState === "listening" ? "Go ahead, I’m here" : voiceState === "thinking" ? "Finding the right next step" : voiceState === "speaking" ? "You can interrupt me anytime" : "Talk naturally, in any language";
   const netPerBooking = bookingFee - sessionCost - cac;
 
   return (
     <div className="app-shell">
       <header className="topbar flex items-center justify-between">
-        <a className="brand" href="#" aria-label="Suno home">
+        <a className="brand" href="#" aria-label="HealNav AI home">
           <span className="brand-mark"><AudioLines size={17} strokeWidth={2.2} /></span>
-          <span className="brand-name">suno<span>.</span></span>
+          <span className="brand-name">HealNav AI<span>.</span></span>
         </a>
         <div className="topbar-center"><span className="status-dot" /> YOUR HEALTH, HEARD</div>
         <button className={`system-toggle ${panelOpen ? "active" : ""}`} onClick={() => setPanelOpen(true)}>
@@ -315,7 +315,7 @@ function App() {
           {(userCaption || caption) && (
             <section className="captions" aria-live="polite">
               {userCaption && <div className="user-caption"><span>YOU</span>{userCaption}</div>}
-              {caption && <div className="assistant-caption"><span>SUNO</span>{caption}</div>}
+              {caption && <div className="assistant-caption"><span>HealNav AI</span>{caption}</div>}
             </section>
           )}
 
@@ -344,7 +344,7 @@ function App() {
           <div className="rail-item"><span className="rail-icon peach"><BadgeCheck size={16} /></span><div><b>Your consent comes first</b><small>ABHA records stay in your hands</small></div></div>
           <div className="rail-item"><span className="rail-icon lilac"><PhoneCall size={16} /></span><div><b>Help when it matters</b><small>Emergency support, always visible</small></div></div>
           <div className="city-chip"><span className="city-pin">⌖</span><span>Starting in <b>Indore, Madhya Pradesh</b></span><ChevronDown size={14} /></div>
-          <div className="trust-note"><ShieldCheck size={14} /><span>Suno helps you navigate care. It doesn’t replace a doctor.</span></div>
+          <div className="trust-note"><ShieldCheck size={14} /><span>HealNav AI helps you navigate care. It doesn’t replace a doctor.</span></div>
         </aside>
       </main>
 
