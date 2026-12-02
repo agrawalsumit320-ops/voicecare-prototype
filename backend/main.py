@@ -22,6 +22,7 @@ except ImportError:
     types = None
 
 app = FastAPI(title="HealNav AI Health Navigator API", version="0.1.0")
+DEFAULT_CITY = "Bahraich, Uttar Pradesh"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
@@ -33,25 +34,39 @@ app.add_middleware(
 PROVIDERS = [
     {
         "provider_id": "bhr-gp-01",
-        "name": "District Hospital & Family Care Clinic",
-        "specialty": "General Physician & Cardiology",
+        "doctor_name": "Dr. Ananya Singh",
+        "name": "Bahraich Family Care Clinic",
+        "specialty": "General Physician",
         "kind": "Clinic",
         "address": "Civil Lines, Bahraich, Uttar Pradesh",
         "distance_km": 1.2,
-        "consultation_fee_inr": 150,
+        "consultation_fee_inr": 350,
         "rating": 4.5,
         "next_slots": ["Today, 6:30 PM", "Tomorrow, 10:30 AM"],
     },
     {
         "provider_id": "bhr-gp-02",
-        "name": "Awadh Care & ENT Clinic",
-        "specialty": "General Physician & ENT",
+        "doctor_name": "Dr. Rohan Verma",
+        "name": "Awadh Heart & ENT Clinic",
+        "specialty": "Cardiology & ENT",
         "kind": "Clinic",
         "address": "Hospital Road, Ghantaghar, Bahraich",
         "distance_km": 2.0,
-        "consultation_fee_inr": 200,
+        "consultation_fee_inr": 450,
         "rating": 4.6,
         "next_slots": ["Today, 7:15 PM", "Tomorrow, 11:00 AM"],
+    },
+    {
+        "provider_id": "bhr-gp-03",
+        "doctor_name": "Dr. Meera Khan",
+        "name": "Sanjeevani Multispeciality Clinic",
+        "specialty": "General Physician & Cardiology",
+        "kind": "Clinic",
+        "address": "Dargah Road, Bahraich, Uttar Pradesh",
+        "distance_km": 3.1,
+        "consultation_fee_inr": 400,
+        "rating": 4.7,
+        "next_slots": ["Today, 5:45 PM", "Tomorrow, 9:30 AM"],
     },
     {
         "provider_id": "ind-cardiac-01",
@@ -119,15 +134,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "search_care_providers",
-        "description": "Search local Indore providers with upfront consultation prices.",
+        "description": "Search mock local providers in the patient's selected city with upfront consultation prices.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "specialty": {"type": "STRING"},
                 "city_tier": {"type": "STRING"},
                 "max_budget_inr": {"type": "NUMBER"},
+                "city": {"type": "STRING"},
             },
-            "required": ["specialty", "city_tier", "max_budget_inr"],
+            "required": ["specialty", "city_tier", "max_budget_inr", "city"],
         },
     },
     {
@@ -182,6 +198,7 @@ CONFIRMATION = re.compile(
 
 def new_session_state() -> dict[str, Any]:
     return {
+        "city": DEFAULT_CITY,
         "readback": None,
         "readback_spoken": False,
         "confirmation_after_readback": False,
@@ -217,7 +234,7 @@ def verify_abha_id(abha_address_or_number: str) -> dict[str, Any]:
 
 
 def search_care_providers(
-    specialty: str, city_tier: str, max_budget_inr: float
+    specialty: str, city_tier: str, max_budget_inr: float, city: str = DEFAULT_CITY
 ) -> dict[str, Any]:
     if not isinstance(specialty, str) or not specialty.strip():
         return {"providers": [], "error": "A valid specialty is required."}
@@ -225,10 +242,39 @@ def search_care_providers(
         return {"providers": [], "error": "A valid city tier is required."}
     if not math.isfinite(max_budget_inr) or max_budget_inr < 0:
         return {"providers": [], "error": "Budget must be a non-negative finite amount."}
+    city = city.strip() or DEFAULT_CITY
     city_q = city.split(",")[0].strip().lower()
+    locations = [p for p in PROVIDERS if city_q in p["address"].lower()]
+    if not locations:
+        city_name = city.split(",")[0].strip()
+        state = city.split(",", 1)[1].strip() if "," in city else ""
+        address = f"Main Market, {city_name}" + (f", {state}" if state else "")
+        locations = [
+            {
+                "provider_id": f"local-{index}-{re.sub(r'[^a-z0-9]+', '-', city_q).strip('-')}",
+                "doctor_name": doctor,
+                "name": clinic,
+                "specialty": provider_specialty,
+                "kind": "Clinic",
+                "address": address,
+                "distance_km": distance,
+                "consultation_fee_inr": fee,
+                "rating": rating,
+                "next_slots": ["Today, 6:00 PM", "Tomorrow, 10:00 AM"],
+            }
+            for index, (doctor, clinic, provider_specialty, distance, fee, rating) in enumerate(
+                [
+                    ("Dr. Asha Sharma", f"{city_name} Family Care Clinic", "General Physician", 1.2, 350, 4.5),
+                    ("Dr. Rohan Verma", f"{city_name} Heart & Wellness Clinic", "Cardiology", 2.0, 450, 4.6),
+                    ("Dr. Meera Khan", f"{city_name} Multispeciality Clinic", "General Physician & Cardiology", 3.1, 400, 4.7),
+                ],
+                1,
+            )
+        ]
     matching = [
-        p for p in PROVIDERS
-        if (city_q in p["address"].lower() or city_q in p["name"].lower() or (city_q not in "bahraich" and "indore" in p["address"].lower())) and (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
+        {**p, "doctor_name": p.get("doctor_name", f"Dr. {p['name'].split()[0]} Sharma")}
+        for p in locations
+        if (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
         and p["consultation_fee_inr"] <= max_budget_inr
     ]
     return {
@@ -322,6 +368,7 @@ def run_tool(name: str, arguments: dict[str, Any], state: dict[str, Any]) -> dic
             str(arguments.get("specialty", "")),
             str(arguments.get("city_tier", "Tier 2")),
             budget,
+            str(arguments.get("city") or state.get("city") or DEFAULT_CITY),
         )
         state["selected_provider"] = result["providers"][0] if result["providers"] else None
         return result
@@ -361,8 +408,22 @@ async def send_event(websocket: WebSocket, event_type: str, **payload: Any) -> N
     await websocket.send_json({"type": event_type, **payload})
 
 
-async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> None:
+def emergency_location(city: str) -> dict[str, str]:
+    parts = [part.strip() for part in city.split(",") if part.strip()]
+    name = parts[0] if parts else DEFAULT_CITY.split(",")[0]
+    state = parts[1] if len(parts) > 1 else ""
+    suffix = f", {state}" if state else ""
+    return {
+        "name": f"District Hospital {name} Emergency Ward",
+        "address": f"Civil Lines, {name}{suffix}",
+    }
+
+
+async def demo_reply(
+    websocket: WebSocket, text: str, state: dict[str, Any], city: str = DEFAULT_CITY
+) -> None:
     state["last_input"] = text
+    state["city"] = city.strip() or DEFAULT_CITY
     normalized = text.lower()
     await send_event(websocket, "user_transcript", text=text)
 
@@ -376,12 +437,12 @@ async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> 
             "emergency",
             message="This may need urgent care. Please call 108 or 112 now, or go to the nearest emergency ward.",
             emergency_numbers=["108", "112"],
-            nearest_ward={"name": "MY Hospital Emergency Ward", "address": "MY Hospital, M.G. Road, Indore"},
+            nearest_ward=emergency_location(state["city"]),
         )
         await send_event(
             websocket,
             "assistant_text",
-            text="I’m concerned this could be urgent. Please call 108 or 112 now, or ask someone nearby to take you to MY Hospital emergency ward. I can stay with you while you get help.",
+            text=f"I’m concerned this could be urgent. Please call 108 or 112 now, or ask someone nearby to take you to the nearest emergency ward in {state['city'].split(',')[0]}. I can stay with you while you get help.",
         )
         return
 
@@ -422,18 +483,18 @@ async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> 
         return
 
     if any(token in normalized for token in ("doctor", "clinic", "cardio", "specialist", "hospital", "price", "cost")):
-        specialty = "Cardiology" if any(word in normalized for word in ("cardio", "heart", "chest")) else "General Physician"
+        specialty = "Cardiology" if any(word in normalized for word in ("cardio", "heart", "chest")) else "any"
         result = run_tool(
             "search_care_providers",
-            {"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": "Indore" if "indore" in normalized else "Lucknow" if "lucknow" in normalized else "Delhi" if "delhi" in normalized else "Bahraich"},
+            {"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": state["city"]},
             state,
         )
-        await send_event(websocket, "tool_call", name="search_care_providers", arguments={"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": "Indore" if "indore" in normalized else "Lucknow" if "lucknow" in normalized else "Delhi" if "delhi" in normalized else "Bahraich"}, result=result)
+        await send_event(websocket, "tool_call", name="search_care_providers", arguments={"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": state["city"]}, result=result)
         providers = result["providers"]
         await send_event(websocket, "provider_results", providers=providers)
         if providers:
             first = providers[0]
-            await send_event(websocket, "assistant_text", text=f"I found {len(providers)} nearby options in Indore. {first['name']} in {first['address']} charges ₹{first['consultation_fee_inr']} for a consultation. Would you like me to check its next available time?")
+            await send_event(websocket, "assistant_text", text=f"I found {len(providers)} nearby options in {state['city'].split(',')[0]}. {first['doctor_name']} at {first['name']} charges ₹{first['consultation_fee_inr']} for a consultation. Would you like me to check its next available time?")
         else:
             await send_event(websocket, "assistant_text", text="I couldn’t find a matching provider within that budget. Would you like to broaden the search?")
         return
@@ -445,11 +506,15 @@ async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> 
     )
 
 
-async def handle_gemini(websocket: WebSocket, state: dict[str, Any]) -> None:
+async def handle_gemini(
+    websocket: WebSocket,
+    state: dict[str, Any],
+    api_key: str,
+    initial_message: dict[str, Any] | None = None,
+) -> None:
     if genai is None or types is None:
         await send_event(websocket, "error", message="Google GenAI SDK is not installed. Start the backend with backend/requirements.txt.")
         return
-    api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
         await send_event(websocket, "mode", mode="demo", message="No GOOGLE_API_KEY found. Text demo is available; native voice requires a Gemini API key.")
         return
@@ -470,12 +535,12 @@ async def handle_gemini(websocket: WebSocket, state: dict[str, Any]) -> None:
             await send_event(websocket, "mode", mode="live", model=model)
 
             async def client_to_model() -> None:
-                while True:
-                    message = await websocket.receive_json()
+                async def forward_message(message: dict[str, Any]) -> None:
                     kind = message.get("type")
                     if kind == "text":
                         text = str(message.get("text", "")).strip()
                         if text:
+                            state["city"] = str(message.get("city") or state.get("city") or DEFAULT_CITY)
                             state["last_output"] = ""
                             state["input_after_readback"] = bool(state.get("readback_spoken"))
                             state["confirmation_after_readback"] = False
@@ -499,6 +564,11 @@ async def handle_gemini(websocket: WebSocket, state: dict[str, Any]) -> None:
                         await send_event(websocket, "interrupted")
                     elif kind == "ping":
                         await send_event(websocket, "pong")
+
+                if initial_message:
+                    await forward_message(initial_message)
+                while True:
+                    await forward_message(await websocket.receive_json())
 
             async def model_to_client() -> None:
                 async for response in session.receive():
@@ -593,33 +663,56 @@ async def health() -> dict[str, Any]:
         "model": os.getenv(
             "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
         ),
-        "city": city,
+        "city": DEFAULT_CITY,
     }
 
 
 @app.get("/api/providers")
 async def providers() -> dict[str, Any]:
-    return {"city": city, "providers": PROVIDERS}
+    return {"city": DEFAULT_CITY, "providers": PROVIDERS}
 
 
 @app.websocket("/ws/voice")
 async def voice_socket(websocket: WebSocket) -> None:
     await websocket.accept()
     state = new_session_state()
-    if not os.getenv("GOOGLE_API_KEY"):
-        await send_event(websocket, "mode", mode="demo", message="Demo mode · connect GOOGLE_API_KEY for Gemini Live audio.")
-        try:
-            while True:
-                message = await websocket.receive_json()
-                if message.get("type") == "text":
-                    await demo_reply(websocket, str(message.get("text", "")).strip(), state)
-                elif message.get("type") == "audio":
-                    if not state["audio_unavailable_notified"]:
-                        state["audio_unavailable_notified"] = True
-                        await send_event(websocket, "assistant_text", text="Native audio is ready when a Gemini API key is configured. You can try the text demo below.")
-                elif message.get("type") == "interrupt":
-                    await send_event(websocket, "interrupted")
-        except WebSocketDisconnect:
+    try:
+        initial_message = await websocket.receive_json()
+        if initial_message.get("type") == "configure":
+            state["city"] = str(initial_message.get("city") or DEFAULT_CITY)
+            session_key = str(initial_message.get("api_key") or "").strip()
+            initial_message = None
+        else:
+            session_key = ""
+        api_key = os.getenv("GOOGLE_API_KEY") or session_key
+        if api_key:
+            await handle_gemini(websocket, state, api_key, initial_message)
             return
-    else:
-        await handle_gemini(websocket, state)
+
+        await send_event(websocket, "mode", mode="demo", message="Demo mode · add a Gemini API key in settings for live voice.")
+        if initial_message and initial_message.get("type") == "text":
+            await demo_reply(
+                websocket,
+                str(initial_message.get("text", "")).strip(),
+                state,
+                str(initial_message.get("city") or state["city"]),
+            )
+        while True:
+            message = await websocket.receive_json()
+            if message.get("type") == "configure":
+                state["city"] = str(message.get("city") or DEFAULT_CITY)
+            elif message.get("type") == "text":
+                await demo_reply(
+                    websocket,
+                    str(message.get("text", "")).strip(),
+                    state,
+                    str(message.get("city") or state["city"]),
+                )
+            elif message.get("type") == "audio":
+                if not state["audio_unavailable_notified"]:
+                    state["audio_unavailable_notified"] = True
+                    await send_event(websocket, "assistant_text", text="Native audio is ready when a Gemini API key is configured. You can use browser speech input or type below.")
+            elif message.get("type") == "interrupt":
+                await send_event(websocket, "interrupted")
+    except WebSocketDisconnect:
+        return

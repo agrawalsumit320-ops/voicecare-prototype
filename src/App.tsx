@@ -3,12 +3,13 @@ import type { FormEvent } from "react";
 import {
   Activity, ArrowUpRight, AudioLines, BadgeCheck, CalendarDays, Check,
   ChevronDown, CircleHelp, Clock3, IndianRupee, Mic,
-  PhoneCall, ShieldCheck, Sparkles, Stethoscope, X
+  PhoneCall, Settings, ShieldCheck, Sparkles, Stethoscope, X
 } from "lucide-react";
 
 type VoiceState = "idle" | "listening" | "thinking" | "speaking";
 type Provider = {
   provider_id: string;
+  doctor_name: string;
   name: string;
   specialty: string;
   kind: string;
@@ -24,9 +25,20 @@ type Emergency = {
   emergency_numbers: string[];
   nearest_ward: { name: string; address: string };
 };
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://healnav-ai.onrender.com";
 const API_WS = `${API_BASE.replace(/^http/, "ws").replace(/\/+$/, "")}/ws/voice`;
+const initialGeminiKey = localStorage.getItem("healnav-gemini-api-key") || import.meta.env.VITE_GEMINI_API_KEY || "";
 
 function formatTime() {
   return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date());
@@ -40,6 +52,10 @@ function App() {
   const [caption, setCaption] = useState("");
   const [userCaption, setUserCaption] = useState("");
   const [input, setInput] = useState("");
+  const [city, setCity] = useState("Bahraich, Uttar Pradesh");
+  const [geminiKey, setGeminiKey] = useState(initialGeminiKey);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState("hi-IN");
   const [micError, setMicError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -53,6 +69,9 @@ function App() {
   const [bookingFee, setBookingFee] = useState(79);
   const [cac, setCac] = useState(45);
   const [demoHint, setDemoHint] = useState(false);
+  const [bookingRequest, setBookingRequest] = useState<Provider | null>(null);
+  const [bookedProvider, setBookedProvider] = useState<Provider | null>(null);
+  const [abhaConsent, setAbhaConsent] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
@@ -61,6 +80,7 @@ function App() {
   const nextPlayTimeRef = useRef(0);
   const turnStartedRef = useRef(0);
   const voiceStateRef = useRef<VoiceState>("idle");
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const updateVoiceState = (next: VoiceState) => {
     voiceStateRef.current = next;
@@ -175,6 +195,7 @@ function App() {
       setConnected(true);
       setMicError("");
       addLog("connected", { endpoint: "/ws/voice" });
+      socket.send(JSON.stringify({ type: "configure", api_key: geminiKey, city }));
     };
     socket.onmessage = handleEvent;
     socket.onerror = () => setMicError("Could not reach the voice service. Check that the backend is running.");
@@ -184,7 +205,22 @@ function App() {
       if (voiceStateRef.current !== "idle") updateVoiceState("idle");
     };
     return socket;
-  }, [addLog, handleEvent]);
+  }, [addLog, city, geminiKey, handleEvent]);
+
+  const sendMessage = (text: string) => {
+    const message = text.trim();
+    if (!message) return;
+    setUserCaption(message);
+    setCaption("");
+    turnStartedRef.current = performance.now();
+    updateVoiceState("thinking");
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "text", text: message, city }));
+    else {
+      const fresh = connect();
+      fresh.addEventListener("open", () => fresh.send(JSON.stringify({ type: "text", text: message, city })), { once: true });
+    }
+  };
 
   const startMicrophone = useCallback(async () => {
     setMicError("");
@@ -254,21 +290,67 @@ function App() {
     const text = input.trim();
     if (!text) return;
     setInput("");
-    setUserCaption(text);
-    setCaption("");
-    turnStartedRef.current = performance.now();
-    updateVoiceState("thinking");
-    const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "text", text }));
-    else {
-      const fresh = connect();
-      fresh.addEventListener("open", () => fresh.send(JSON.stringify({ type: "text", text })), { once: true });
+    sendMessage(text);
+  };
+
+  const startSpeechRecognition = () => {
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setMicError("Speech input is not supported in this browser. You can type your message instead.");
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = voiceLanguage;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const spokenText = event.results[0]?.[0]?.transcript?.trim();
+      if (spokenText) sendMessage(spokenText);
+    };
+    recognition.onerror = () => setMicError("Speech recognition could not hear you. Please try again or type your message.");
+    recognition.onend = () => {
+      speechRecognitionRef.current = null;
+      setMicActive(false);
+      if (voiceStateRef.current === "listening") updateVoiceState("idle");
+    };
+    try {
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+      setMicError("");
+      setMicActive(true);
+      updateVoiceState("listening");
+    } catch {
+      speechRecognitionRef.current = null;
+      setMicError("Could not start speech recognition. Please try again or type your message.");
     }
   };
 
   const toggleMic = () => {
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      return;
+    }
+    if (mode === "demo") {
+      startSpeechRecognition();
+      return;
+    }
     if (micActive) stopMicrophone();
     else void startMicrophone();
+  };
+
+  const saveSettings = () => {
+    if (geminiKey.trim()) localStorage.setItem("healnav-gemini-api-key", geminiKey.trim());
+    else localStorage.removeItem("healnav-gemini-api-key");
+    if (socketRef.current) {
+      socketRef.current.close();
+      socketRef.current = null;
+      setConnected(false);
+    }
+    setSettingsOpen(false);
   };
 
   const stateLabel = voiceState === "listening" ? "I’m listening" : voiceState === "thinking" ? "One moment" : voiceState === "speaking" ? "HealNav AI is speaking" : "Tap to talk";
@@ -283,9 +365,12 @@ function App() {
           <span className="brand-name">HealNav AI<span>.</span></span>
         </a>
         <div className="topbar-center"><span className="status-dot" /> YOUR HEALTH, HEARD</div>
-        <button className={`system-toggle ${panelOpen ? "active" : ""}`} onClick={() => setPanelOpen(true)}>
-          <Activity size={15} /><span>System & economics</span><ArrowUpRight size={14} />
-        </button>
+        <div className="topbar-actions">
+          <button className="settings-toggle" onClick={() => setSettingsOpen(true)} aria-label="Settings"><Settings size={17} /></button>
+          <button className={`system-toggle ${panelOpen ? "active" : ""}`} onClick={() => setPanelOpen(true)}>
+            <Activity size={15} /><span>System & economics</span><ArrowUpRight size={14} />
+          </button>
+        </div>
       </header>
 
       <main className="main-layout">
@@ -321,17 +406,21 @@ function App() {
           )}
 
           {micError && <div className="inline-alert"><CircleHelp size={15} />{micError}</div>}
-          {demoHint && !connected && <div className="demo-note"><Sparkles size={14} /> Try the text demo below, or connect a Gemini API key for live voice.</div>}
+          {demoHint && !connected && <div className="demo-note"><Sparkles size={14} /> Demo mode is ready. Add a Gemini API key in settings to enable live voice.</div>}
 
           <form className="text-demo" onSubmit={sendText}>
             <input aria-label="Type a message" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Or type a message to get started…" />
             <button type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUpRight size={17} /></button>
           </form>
 
+          <label className="mobile-location">Your city
+            <input aria-label="Your city" value={city} onChange={(event) => setCity(event.target.value)} placeholder="Enter city..." />
+          </label>
+
           <div className="quick-prompts">
-            <button onClick={() => setInput("I’m looking for a heart doctor nearby")}>Find a doctor <span>↗</span></button>
-            <button onClick={() => setInput("Can you check my ABHA profile?")}>Check my ABHA <span>↗</span></button>
-            <button onClick={() => setInput("I have chest pain")}>I need urgent help <span>↗</span></button>
+            <button type="button" onClick={() => sendMessage("Find a doctor")}>Find a doctor <span>↗</span></button>
+            <button type="button" onClick={() => sendMessage("Can you check my ABHA profile?")}>Check my ABHA <span>↗</span></button>
+            <button type="button" onClick={() => sendMessage("I have chest pain")}>I need urgent help <span>↗</span></button>
           </div>
         </section>
 
@@ -344,7 +433,7 @@ function App() {
           <div className="rail-item"><span className="rail-icon mint"><IndianRupee size={16} /></span><div><b>Know the cost upfront</b><small>Transparent local pricing</small></div></div>
           <div className="rail-item"><span className="rail-icon peach"><BadgeCheck size={16} /></span><div><b>Your consent comes first</b><small>ABHA records stay in your hands</small></div></div>
           <div className="rail-item"><span className="rail-icon lilac"><PhoneCall size={16} /></span><div><b>Help when it matters</b><small>Emergency support, always visible</small></div></div>
-          <div className="city-chip" style={{display:"flex",alignItems:"center",gap:"6px",width:"100%"}}><span className="city-pin" /><input id="user-city-input" defaultValue="Bahraich, Uttar Pradesh" placeholder="Enter city..." style={{width:"100%",padding:"6px 10px",border:"1px solid #cbd5e1",borderRadius:"8px",background:"#ffffff",color:"#0f172a",fontWeight:600,fontSize:"13px"}} /></div>
+          <label className="city-chip"><span className="city-pin" />Your city<input id="user-city-input" aria-label="Your city" value={city} onChange={(event) => setCity(event.target.value)} placeholder="Enter city..." /></label>
           <div className="trust-note"><ShieldCheck size={14} /><span>HealNav AI helps you navigate care. It doesn’t replace a doctor.</span></div>
         </aside>
       </main>
@@ -360,15 +449,22 @@ function App() {
             <div className="ward"><b>Nearest listed emergency ward</b><span>{emergency.nearest_ward.name}</span><small>{emergency.nearest_ward.address}</small></div>
           </article>}
           {providers.length > 0 && <article className="action-card providers-card">
-            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>TRANSPARENT PRICING · INDORE</small><h3>Nearby care options</h3></div><button onClick={() => setProviders([])} aria-label="Dismiss"><X size={15} /></button></div>
+            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>MOCK LOCAL OPTIONS · {city.split(",")[0].toUpperCase()}</small><h3>Nearby care options</h3></div><button onClick={() => setProviders([])} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
-              <div className="provider-avatar">{provider.name.slice(0, 1)}</div><div className="provider-info"><b>{provider.name}</b><span>{provider.kind} · {provider.address}</span></div><div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>consult</small></div>
+              <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div><div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>consult · {provider.distance_km} km</small></div>
+              <button className="book-provider" onClick={() => setBookingRequest(provider)}>Book Appointment</button>
             </div>)}</div>
-            <div className="card-foot"><ShieldCheck size={13} /> Sandbox estimate · confirm other charges with provider</div>
+            <div className="card-foot"><ShieldCheck size={13} /> Demo listings and estimates · verify details directly with the provider</div>
           </article>}
           {abha && <article className="action-card abha-card">
             <div className="action-title"><span className="action-icon blue"><ShieldCheck size={15} /></span><div><small>ABDM SANDBOX · VERIFIED</small><h3>ABHA profile found</h3></div><button onClick={() => setAbha(null)} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="abha-detail"><span>ABHA ID</span><b>{String(abha.abha_id)}</b><span className="consent-badge"><ShieldCheck size={12} /> Consent required for sharing</span></div>
+            {!abhaConsent ? <button className="consent-button" onClick={() => setAbhaConsent(true)}>Grant Consent</button> : <div className="health-records">
+              <b>Shared mock records</b>
+              <div><span>CBC Blood Report</span><small>12 Nov 2026 · Diagnostic report</small></div>
+              <div><span>General Consultation Summary</span><small>04 Oct 2026 · Visit summary</small></div>
+              <small>Demo records only — no real health information was accessed.</small>
+            </div>}
           </article>}
           {booking && <article className="action-card booking-card">
             <div className="booking-success"><span><Check size={19} /></span><div><small>DEMO BOOKING CONFIRMED</small><h3>You’re all set.</h3></div></div>
@@ -378,6 +474,46 @@ function App() {
           </article>}
         </div>
       )}
+
+      {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+        <section className="confirmation-modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>
+          <button className="modal-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings"><X size={17} /></button>
+          <span className="modal-icon"><Settings size={18} /></span>
+          <h2 id="settings-title">Voice & API settings</h2>
+          <p>Use a Gemini API key for live conversations. The key is saved in this browser and sent only to your configured voice backend.</p>
+          <label className="modal-field">Gemini API key
+            <input type="password" autoComplete="off" value={geminiKey} onChange={(event) => setGeminiKey(event.target.value)} placeholder="Paste your Gemini API key" />
+          </label>
+          <label className="modal-field">Speech input language
+            <select value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)}>
+              <option value="hi-IN">Hindi (India)</option>
+              <option value="en-IN">English (India)</option>
+            </select>
+          </label>
+          <div className="modal-actions"><button className="modal-secondary" onClick={() => setSettingsOpen(false)}>Cancel</button><button className="modal-primary" onClick={saveSettings}>Save settings</button></div>
+        </section>
+      </div>}
+
+      {bookingRequest && <div className="modal-backdrop" onClick={() => setBookingRequest(null)}>
+        <section className="confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title" onClick={(event) => event.stopPropagation()}>
+          <button className="modal-close" onClick={() => setBookingRequest(null)} aria-label="Close booking confirmation"><X size={17} /></button>
+          <span className="modal-icon"><CalendarDays size={18} /></span>
+          <h2 id="booking-title">Request an appointment?</h2>
+          <p>Review this demo listing before continuing. This does not contact the clinic or create a real appointment.</p>
+          <div className="modal-provider"><b>{bookingRequest.doctor_name}</b><span>{bookingRequest.specialty} · {bookingRequest.name}</span><span>{bookingRequest.address}</span><strong>Consultation estimate: ₹{bookingRequest.consultation_fee_inr}</strong></div>
+          <div className="modal-actions"><button className="modal-secondary" onClick={() => setBookingRequest(null)}>Cancel</button><button className="modal-primary" onClick={() => { setBookedProvider(bookingRequest); setBookingRequest(null); }}>Confirm demo request</button></div>
+        </section>
+      </div>}
+
+      {bookedProvider && <div className="modal-backdrop" onClick={() => setBookedProvider(null)}>
+        <section className="confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="request-confirmed-title" onClick={(event) => event.stopPropagation()}>
+          <button className="modal-close" onClick={() => setBookedProvider(null)} aria-label="Close confirmation"><X size={17} /></button>
+          <span className="modal-icon success"><Check size={18} /></span>
+          <h2 id="request-confirmed-title">Demo request noted</h2>
+          <p>Your appointment request for {bookedProvider.doctor_name} is only a prototype confirmation. Contact the clinic directly to arrange a visit.</p>
+          <button className="modal-primary modal-done" onClick={() => setBookedProvider(null)}>Done</button>
+        </section>
+      </div>}
 
       {panelOpen && <div className="panel-backdrop" onClick={() => setPanelOpen(false)}>
         <aside className="system-panel" onClick={(event) => event.stopPropagation()}>
