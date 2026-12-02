@@ -225,9 +225,10 @@ def search_care_providers(
         return {"providers": [], "error": "A valid city tier is required."}
     if not math.isfinite(max_budget_inr) or max_budget_inr < 0:
         return {"providers": [], "error": "Budget must be a non-negative finite amount."}
+    city_q = city.split(",")[0].strip().lower()
     matching = [
         p for p in PROVIDERS
-        if (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
+        if (city_q in p["address"].lower() or city_q in p["name"].lower() or city_q == "indore") and (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
         and p["consultation_fee_inr"] <= max_budget_inr
     ]
     return {
