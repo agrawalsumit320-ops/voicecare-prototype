@@ -36,7 +36,7 @@ PROVIDERS = [
         "provider_id": "bhr-gp-01",
         "doctor_name": "Dr. Ananya Singh",
         "name": "Bahraich Family Care Clinic",
-        "specialty": "General Physician",
+        "specialty": "General Physician & Cardiology",
         "kind": "Clinic",
         "address": "Civil Lines, Bahraich, Uttar Pradesh",
         "distance_km": 1.2,
@@ -141,9 +141,8 @@ TOOL_DECLARATIONS = [
                 "specialty": {"type": "STRING"},
                 "city_tier": {"type": "STRING"},
                 "max_budget_inr": {"type": "NUMBER"},
-                "city": {"type": "STRING"},
             },
-            "required": ["specialty", "city_tier", "max_budget_inr", "city"],
+            "required": ["specialty", "city_tier", "max_budget_inr"],
         },
     },
     {
@@ -368,7 +367,7 @@ def run_tool(name: str, arguments: dict[str, Any], state: dict[str, Any]) -> dic
             str(arguments.get("specialty", "")),
             str(arguments.get("city_tier", "Tier 2")),
             budget,
-            str(arguments.get("city") or state.get("city") or DEFAULT_CITY),
+            str(state.get("city") or DEFAULT_CITY),
         )
         state["selected_provider"] = result["providers"][0] if result["providers"] else None
         return result
@@ -524,7 +523,7 @@ async def handle_gemini(
     )
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        system_instruction=SYSTEM_PROMPT,
+        system_instruction=f"{SYSTEM_PROMPT}\nThe patient's selected location is {state.get('city', DEFAULT_CITY)}. Use this city for local care searches.",
         tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),

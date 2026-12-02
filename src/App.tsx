@@ -162,7 +162,10 @@ function App() {
         setProviders(data.providers || []);
         break;
       case "tool_call":
-        if (data.name === "verify_abha_id") setAbha(data.result || null);
+        if (data.name === "verify_abha_id") {
+          setAbha(data.result || null);
+          setAbhaConsent(false);
+        }
         if (data.name === "search_care_providers") setProviders(data.result?.providers || []);
         break;
       case "booking_receipt":
@@ -345,11 +348,18 @@ function App() {
   const saveSettings = () => {
     if (geminiKey.trim()) localStorage.setItem("healnav-gemini-api-key", geminiKey.trim());
     else localStorage.removeItem("healnav-gemini-api-key");
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      speechRecognitionRef.current = null;
+    } else if (micActive) {
+      stopMicrophone();
+    }
     if (socketRef.current) {
       socketRef.current.close();
       socketRef.current = null;
       setConnected(false);
     }
+    setMode("demo");
     setSettingsOpen(false);
   };
 
@@ -446,7 +456,7 @@ function App() {
             <div className="action-title"><span className="emergency-icon"><PhoneCall size={16} /></span><div><small>URGENT · PLEASE ACT NOW</small><h3>Get emergency help</h3></div><button onClick={() => setEmergency(null)} aria-label="Dismiss"><X size={15} /></button></div>
             <p>{emergency.message}</p>
             <div className="emergency-actions">{emergency.emergency_numbers.map((number) => <a key={number} href={`tel:${number}`}><PhoneCall size={14} /> Call {number}</a>)}</div>
-            <div className="ward"><b>Nearest listed emergency ward</b><span>{emergency.nearest_ward.name}</span><small>{emergency.nearest_ward.address}</small></div>
+            <div className="ward"><b>Suggested emergency destination · demo estimate</b><span>{emergency.nearest_ward.name}</span><small>{emergency.nearest_ward.address}</small><small>Verify the nearest open emergency ward locally.</small></div>
           </article>}
           {providers.length > 0 && <article className="action-card providers-card">
             <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>MOCK LOCAL OPTIONS · {city.split(",")[0].toUpperCase()}</small><h3>Nearby care options</h3></div><button onClick={() => setProviders([])} aria-label="Dismiss"><X size={15} /></button></div>
@@ -481,16 +491,18 @@ function App() {
           <span className="modal-icon"><Settings size={18} /></span>
           <h2 id="settings-title">Voice & API settings</h2>
           <p>Use a Gemini API key for live conversations. The key is saved in this browser and sent only to your configured voice backend.</p>
-          <label className="modal-field">Gemini API key
-            <input type="password" autoComplete="off" value={geminiKey} onChange={(event) => setGeminiKey(event.target.value)} placeholder="Paste your Gemini API key" />
-          </label>
-          <label className="modal-field">Speech input language
-            <select value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)}>
-              <option value="hi-IN">Hindi (India)</option>
-              <option value="en-IN">English (India)</option>
-            </select>
-          </label>
-          <div className="modal-actions"><button className="modal-secondary" onClick={() => setSettingsOpen(false)}>Cancel</button><button className="modal-primary" onClick={saveSettings}>Save settings</button></div>
+          <form onSubmit={(event) => { event.preventDefault(); saveSettings(); }}>
+            <label className="modal-field">Gemini API key
+              <input type="password" autoComplete="off" value={geminiKey} onChange={(event) => setGeminiKey(event.target.value)} placeholder="Paste your Gemini API key" />
+            </label>
+            <label className="modal-field">Speech input language
+              <select value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)}>
+                <option value="hi-IN">Hindi (India)</option>
+                <option value="en-IN">English (India)</option>
+              </select>
+            </label>
+            <div className="modal-actions"><button type="button" className="modal-secondary" onClick={() => setSettingsOpen(false)}>Cancel</button><button type="submit" className="modal-primary">Save settings</button></div>
+          </form>
         </section>
       </div>}
 

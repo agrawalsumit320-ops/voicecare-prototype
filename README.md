@@ -1,6 +1,6 @@
 # HealNav AI — voice-first care navigation
 
-A full-stack prototype for conversational healthcare navigation in Indore. The patient experience is centered on microphone-first interaction; the secondary panel exposes tool payloads, audio/token telemetry, and editable unit-economics assumptions.
+A full-stack prototype for conversational healthcare navigation with a user-selected city. The patient experience is centered on microphone-first interaction; the secondary panel exposes tool payloads, audio/token telemetry, and editable unit-economics assumptions.
 
 > **Prototype safety:** This is not a medical device or clinical service. The included providers, ABHA records, prices, availability, bookings, and emergency ward listing are mock data. Emergency contact buttons call 108 and 112. In a real deployment, verify local emergency information and integrate only through approved ABDM and provider systems.
 
@@ -23,17 +23,17 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Without a Google API key, the text demo and sandbox tools remain usable; native audio-to-audio requires a valid Gemini Live API key and a browser with microphone support. The API key is read only by the backend and is never sent to the browser. The default model can be overridden with `GEMINI_LIVE_MODEL`.
+Open http://localhost:5173. Without a Google API key, the text and browser speech-input demos remain usable. Add a key with the settings button to enable Gemini Live; alternatively, set `GOOGLE_API_KEY` in the backend environment. A key entered in browser settings is stored in that browser's local storage and sent to the configured backend over its WebSocket. Treat it as a user-supplied prototype key; production deployments should use a server-side key and HTTPS/WSS. `VITE_GEMINI_API_KEY` can prefill the settings field, but Vite variables are included in the client bundle and must not contain a production secret. The default model can be overridden with `GEMINI_LIVE_MODEL`.
 
 ## Demo flow (no API key)
 
-1. Type “I’m looking for a heart doctor nearby” to see Indore cardiology providers and upfront mock prices.
+1. Set the location in the care panel (default: Bahraich, Uttar Pradesh), then choose “Find a doctor” to see local mock providers and estimated prices.
 2. Ask “check slots” to show the first provider’s next available appointment.
 3. Type “book it” to see the exact provider, slot, and fee confirmation prompt.
 4. To finalize a sandbox booking, connect Gemini Live, hear that read-back, then verbally say “Yes” or “Confirm.” A typed confirmation is deliberately rejected.
 5. Try “Can you check my ABHA profile?” or “I have chest pain” to view the consent and emergency cards.
 
-For live audio, press the central microphone button and speak naturally. The client sends 16 kHz PCM over a WebSocket and plays returned 24 kHz PCM chunks immediately. Speaking over playback flushes active audio and sends an interruption event; Gemini’s native voice-activity handling processes the new input.
+Browser speech input supports Hindi (India) and English (India), including in demo mode. With Gemini Live connected, the central microphone streams 16 kHz PCM over a WebSocket and plays returned 24 kHz PCM chunks immediately. Speaking over playback flushes active audio and sends an interruption event; Gemini’s native voice-activity handling processes the new input.
 
 ## Safety and integrations
 
@@ -48,4 +48,3 @@ For live audio, press the central microphone button and speak naturally. The cli
 - `public/pcm-worklet.js` — microphone PCM framing and 16 kHz resampling.
 - `backend/main.py` — FastAPI WebSocket proxy, Gemini Live tools, sandbox endpoints, emergency routing, and booking validation.
 - `backend/.env.example` — server-only model/API configuration.
-
