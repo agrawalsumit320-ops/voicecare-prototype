@@ -9,6 +9,7 @@ from main import (
     check_slot_availability,
     emergency_location,
     new_session_state,
+    detect_tertiary_care,
     provider_by_id,
     RED_FLAGS,
     search_care_providers,
@@ -94,6 +95,44 @@ class EmergencyDetectionTests(unittest.TestCase):
         ward = emergency_location("Bahraich, Uttar Pradesh")
         self.assertIn("Bahraich", ward["name"])
         self.assertIn("Bahraich, Uttar Pradesh", ward["address"])
+
+
+class TertiaryCareDetectionTests(unittest.TestCase):
+    def test_complex_care_is_detected_in_english_hindi_and_hinglish(self):
+        examples = {
+            "I have stage 4 leukemia, where can I get treatment and what will it cost?": "Hemato-Oncology / Medical Oncology",
+            "Mujhe stage 4 ka leukemia hai, ilaj kaha se karana chahiye aur kitna kharcha aayega": "Hemato-Oncology / Medical Oncology",
+            "मुझे कैंसर का इलाज कहाँ मिलेगा और कितना खर्च होगा": "Hemato-Oncology / Medical Oncology",
+            "I need complex heart surgery": "Cardiology / Cardiothoracic Surgery",
+            "I need neurosurgery": "Neurosurgery / Neurology",
+        }
+        for phrase, expected in examples.items():
+            with self.subTest(phrase=phrase):
+                self.assertEqual(detect_tertiary_care(phrase), expected)
+
+    def test_routine_doctor_query_is_not_tertiary(self):
+        self.assertIsNone(detect_tertiary_care("Find a nearby doctor"))
+
+    def test_demo_websocket_emits_a_tertiary_referral_event(self):
+        with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
+            with TestClient(app) as client:
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Bahraich, Uttar Pradesh"})
+                    websocket.receive_json()
+                    websocket.send_json({
+                        "type": "text",
+                        "text": "Mujhe stage 4 ka leukemia hai, ilaj kaha se karana chiyee aur kitna kharcha aayega",
+                        "city": "Bahraich, Uttar Pradesh",
+                    })
+                    events = []
+                    while True:
+                        event = websocket.receive_json()
+                        events.append(event)
+                        if event["type"] == "assistant_text":
+                            break
+                    referral = next(event for event in events if event["type"] == "tertiary_referral")
+                    self.assertEqual(referral["specialty"], "Hemato-Oncology / Medical Oncology")
+                    self.assertEqual(referral["city"], "Bahraich, Uttar Pradesh")
 
 
 class LocationAwareProviderTests(unittest.TestCase):

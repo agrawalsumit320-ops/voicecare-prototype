@@ -25,6 +25,7 @@ type Emergency = {
   emergency_numbers: string[];
   nearest_ward: { name: string; address: string };
 };
+type TertiaryReferral = { specialty: string; city: string };
 type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
@@ -54,7 +55,24 @@ function getJourneyCosts(consultationFee: number, distanceKm: number) {
 }
 
 function isCareJourneyRequest(text: string) {
-  return /\b(doctor|clinic|specialist|find care|find a doctor|search for|pain|ache|fever|cough|cold|sore throat|rash|dizz(?:y|iness)|nausea|vomit|injury|symptom|sick|unwell|breathing|headache|diarrh(?:ea|oea))\b/i.test(text);
+  return /\b(doctor|clinic|specialist|find care|find a doctor|search for|pain|ache|fever|cough|cold|sore throat|rash|dizz(?:y|iness)|nausea|vomit|injury|symptom|sick|unwell|breathing|headache|diarrh(?:ea|oea))\b|डॉक्टर|अस्पताल|इलाज|उपचार/i.test(text);
+}
+
+function detectTertiaryCare(text: string): string | null {
+  if (/leuk[ae]mia|lymphoma|cancer|oncolog|tumou?r|chemotherap|\bchemo\b|bone marrow transplant|stem cell transplant|कैंसर|ल्यूकेमिया/i.test(text)) {
+    return "Hemato-Oncology / Medical Oncology";
+  }
+  if (/neurosurg|brain (?:tumou?r|surgery)|brain cancer|neurolog|\bneuro\b|दिमाग|मस्तिष्क|दिमाग का ऑपरेशन|मस्तिष्क का ऑपरेशन/i.test(text)) {
+    return "Neurosurgery / Neurology";
+  }
+  if (/cardiac surgery|cardiac (?:treatment|care|condition|disease|procedure)|heart surgery|heart (?:failure|valve)|bypass|heart transplant|cardiothoracic|complex heart|दिल की सर्जरी|दिल का ऑपरेशन|दिल की बीमारी|हृदय/i.test(text)) {
+    return "Cardiology / Cardiothoracic Surgery";
+  }
+  if (/transplant|प्रत्यारोपण/i.test(text)) return "Transplant Medicine";
+  if (/speciali[sz]ed treatment|super[- ]special|tertiary care|इलाज कहाँ|इलाज कहां|कहाँ इलाज|कहां इलाज|कितना खर्च|कितना खर्चा|ilaj kaha|ilaj kahaan|kitna kharcha|kitna kharch|treatment (?:where|cost)|where (?:to get|can i get) treatment/i.test(text)) {
+    return "Relevant Super-Specialty (confirm with a clinician)";
+  }
+  return null;
 }
 
 function formatTime() {
@@ -79,6 +97,7 @@ function App() {
   const [abha, setAbha] = useState<Record<string, unknown> | null>(null);
   const [booking, setBooking] = useState<Record<string, unknown> | null>(null);
   const [emergency, setEmergency] = useState<Emergency | null>(null);
+  const [tertiaryReferral, setTertiaryReferral] = useState<TertiaryReferral | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [latency, setLatency] = useState<number | null>(null);
   const [tokens, setTokens] = useState({ prompt: 0, response: 0 });
@@ -88,6 +107,7 @@ function App() {
   const [demoHint, setDemoHint] = useState(false);
   const [bookingRequest, setBookingRequest] = useState<Provider | null>(null);
   const [bookedProvider, setBookedProvider] = useState<Provider | null>(null);
+  const [readbackComplete, setReadbackComplete] = useState(false);
   const [journeyVisible, setJourneyVisible] = useState(false);
   const [triageFile, setTriageFile] = useState<File | null>(null);
   const [abhaConsent, setAbhaConsent] = useState(false);
@@ -157,7 +177,12 @@ function App() {
       case "user_transcript":
         setUserCaption(data.text || "");
         setCaption("");
-        if (isCareJourneyRequest(data.text || "")) setJourneyVisible(true);
+        {
+          const specialty = detectTertiaryCare(data.text || "");
+          if (specialty) setProviders([]);
+          if (isCareJourneyRequest(data.text || "") && !specialty) setJourneyVisible(true);
+          setTertiaryReferral(specialty ? { specialty, city } : null);
+        }
         updateVoiceState("thinking");
         break;
       case "assistant_transcript":
@@ -182,6 +207,10 @@ function App() {
         setProviders(data.providers || []);
         if (data.providers?.length) setJourneyVisible(true);
         break;
+      case "tertiary_referral":
+        setTertiaryReferral({ specialty: data.specialty, city: data.city || city });
+        setJourneyVisible(false);
+        break;
       case "tool_call":
         if (data.name === "verify_abha_id") {
           setAbha(data.result || null);
@@ -197,6 +226,7 @@ function App() {
         break;
       case "emergency":
         setProviders([]);
+        setTertiaryReferral(null);
         setAbha(null);
         setBooking(null);
         setEmergency(data as Emergency);
@@ -213,7 +243,7 @@ function App() {
         updateVoiceState("idle");
         break;
     }
-  }, [addLog, micActive, playPcm]);
+  }, [addLog, city, micActive, playPcm]);
 
   const connect = useCallback(() => {
     if (socketRef.current?.readyState === WebSocket.OPEN) return socketRef.current;
@@ -238,7 +268,13 @@ function App() {
   const sendMessage = (text: string) => {
     const message = text.trim();
     if (!message) return;
-    if (isCareJourneyRequest(message)) setJourneyVisible(true);
+    const specialty = detectTertiaryCare(message);
+    if (isCareJourneyRequest(message) && !specialty) setJourneyVisible(true);
+    if (specialty) {
+      setProviders([]);
+      setJourneyVisible(false);
+    }
+    setTertiaryReferral(specialty ? { specialty, city } : null);
     setUserCaption(message);
     setCaption("");
     turnStartedRef.current = performance.now();
@@ -323,16 +359,27 @@ function App() {
   };
 
   useEffect(() => {
-    if (!bookingRequest || !("speechSynthesis" in window)) return;
+    if (!bookingRequest) return;
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      setReadbackComplete(true);
+      return;
+    }
     const costs = getJourneyCosts(bookingRequest.consultation_fee_inr, bookingRequest.distance_km);
     const readBack = new SpeechSynthesisUtterance(
-      `Confirming appointment with ${bookingRequest.doctor_name} in ${city}. Estimated total journey cost is ₹${costs.total}. Shall I confirm?`
+      `Confirming consultation at ${bookingRequest.name} with ${bookingRequest.doctor_name} in ${city}. Estimated total journey cost is ₹${costs.total}. Shall I confirm?`
     );
     readBack.lang = voiceLanguage;
+    readBack.onend = () => setReadbackComplete(true);
+    readBack.onerror = () => setReadbackComplete(true);
     window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(readBack);
+    try { window.speechSynthesis.speak(readBack); } catch { setReadbackComplete(true); }
     return () => window.speechSynthesis.cancel();
   }, [bookingRequest, city, voiceLanguage]);
+
+  const requestJourneyBooking = (provider: Provider) => {
+    setReadbackComplete(false);
+    setBookingRequest(provider);
+  };
 
   const startSpeechRecognition = () => {
     const speechWindow = window as Window & {
@@ -494,7 +541,7 @@ function App() {
 
       <footer className="footer"><span>BUILT FOR BHARAT <span className="footer-star">✳</span> MADE WITH CARE</span><span>English <i>·</i> हिन्दी <i>·</i> Hinglish</span></footer>
 
-      {(providers.length > 0 || abha || booking || emergency || journeyVisible || triageFile) && (
+      {(providers.length > 0 || abha || booking || emergency || tertiaryReferral || journeyVisible || triageFile) && (
         <div className="action-stack" aria-live="polite">
           {emergency && <article className="action-card emergency-card">
             <div className="action-title"><span className="emergency-icon"><PhoneCall size={16} /></span><div><small>URGENT · PLEASE ACT NOW</small><h3>Get emergency help</h3></div><button onClick={() => setEmergency(null)} aria-label="Dismiss"><X size={15} /></button></div>
@@ -502,11 +549,38 @@ function App() {
             <div className="emergency-actions">{emergency.emergency_numbers.map((number) => <a key={number} href={`tel:${number}`}><PhoneCall size={14} /> Call {number}</a>)}</div>
             <div className="ward"><b>Suggested emergency destination · demo estimate</b><span>{emergency.nearest_ward.name}</span><small>{emergency.nearest_ward.address}</small><small>Verify the nearest open emergency ward locally.</small></div>
           </article>}
+          {tertiaryReferral && <article className="action-card tertiary-card">
+            <div className="action-title"><span className="action-icon blue"><Stethoscope size={15} /></span><div><small>ILLUSTRATIVE TIER-3 → TIER-1 NAVIGATION</small><h3>Specialized care referral</h3></div><button onClick={() => setTertiaryReferral(null)} aria-label="Dismiss referral"><X size={15} /></button></div>
+            <div className="triage-warning">Educational triage &amp; care navigation only, not a medical diagnosis.</div>
+            <p className="referral-specialty"><b>Suggested department:</b> {tertiaryReferral.specialty}</p>
+            <h4>Example specialist centers · Lucknow (nearest hub depends on origin)</h4>
+            <div className="referral-centers">
+              {[
+                ["KGMU", tertiaryReferral.specialty],
+                ["SGPGI", tertiaryReferral.specialty],
+                ["Medanta, Lucknow", tertiaryReferral.specialty]
+              ].map(([center, specialty]) => <div className="referral-center" key={center}>
+                <b>{center}</b><span>{specialty}</span><small>Doctor/appointment availability: confirm directly with the hospital.</small>
+              </div>)}
+            </div>
+            <p className="referral-route"><b>Door-to-door route:</b> local ride to station → train/cab to Lucknow → local transfer to the center. {tertiaryReferral.city.toLowerCase().includes("bahraich") ? "Bahraich–Lucknow is about 3.5 hours (illustrative only)." : "Check current route and travel times; this is an example route only."} For a stay, compare a patient-attendant dharamshala or budget guesthouse/hotel near the hospital; verify availability and rates.</p>
+            <h4>Upfront planning range · ₹ (not a quote)</h4>
+            <ul className="referral-costs">
+              <li><span>Initial diagnostic workup</span><b>₹5,000–₹25,000</b></li>
+              <li><span>Specialist consultation</span><b>₹500–₹2,000</b></li>
+              <li><span>One treatment cycle*</span><b>₹30,000–₹3,00,000</b></li>
+              <li><span>Inter-city + local travel</span><b>₹500–₹4,000</b></li>
+              <li><span>Local stay (per night)</span><b>₹1,000–₹5,000</b></li>
+              <li className="referral-total"><span>Illustrative initial total</span><b>₹37,000–₹3,36,000</b></li>
+            </ul>
+            <p className="referral-scheme"><b>PM-JAY / government schemes:</b> Check eligibility and covered packages with the official PM-JAY helpline/portal and the hospital’s Ayushman helpdesk before admission. Coverage depends on eligibility, hospital empanelment, and treatment package.</p>
+            <div className="card-foot"><ShieldCheck size={13} /> Prototype estimates and example centers only; verify department, route, stay, availability and all costs directly. *Actual treatment and cost depend on clinician assessment and regimen.</div>
+          </article>}
           {providers.length > 0 && <article className="action-card providers-card">
             <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>MOCK LOCAL OPTIONS · {city.split(",")[0].toUpperCase()}</small><h3>Nearby care options</h3></div><button onClick={() => { setProviders([]); setJourneyVisible(false); }} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
               <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div><div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>consult · {provider.distance_km} km</small></div>
-              <button className="book-provider" onClick={() => setBookingRequest(provider)}>Book Appointment</button>
+              <button className="book-provider" onClick={() => requestJourneyBooking(provider)}>Book Consultation / Plan Journey</button>
             </div>)}</div>
             <div className="card-foot"><ShieldCheck size={13} /> Demo listings and estimates · verify details directly with the provider</div>
           </article>}
@@ -520,6 +594,7 @@ function App() {
             </ol>
             <div className="journey-total"><span>Total estimated journey cost</span><b>₹{journeyCosts.total}</b></div>
             <div className="savings-badge">Cheaper partner lab nearby: Save ₹250</div>
+            {providers[0] && <button className="book-provider journey-book" onClick={() => requestJourneyBooking(providers[0])}>Book Consultation / Plan Journey</button>}
             <div className="card-foot"><ShieldCheck size={13} /> Prototype estimates only; providers, partner labs, pharmacies and prices are not verified.</div>
           </article>}
           {triageFile && <article className="action-card triage-card">
@@ -576,7 +651,7 @@ function App() {
           <h2 id="booking-title">Confirm appointment details</h2>
           <p>Review this demo listing before continuing. This does not contact the clinic or create a real appointment.</p>
           <div className="modal-provider"><b>{bookingRequest.doctor_name}</b><span>{bookingRequest.specialty} · {bookingRequest.name}</span><span>{bookingRequest.address}</span><strong>Estimated total journey cost: ₹{getJourneyCosts(bookingRequest.consultation_fee_inr, bookingRequest.distance_km).total}</strong></div>
-          <div className="modal-actions"><button className="modal-secondary" onClick={() => setBookingRequest(null)}>Cancel</button><button className="modal-primary" onClick={() => { setBookedProvider(bookingRequest); setBookingRequest(null); }}>Confirm Booking</button></div>
+          <div className="modal-actions"><button className="modal-secondary" onClick={() => setBookingRequest(null)}>Cancel</button><button className="modal-primary" disabled={!readbackComplete} onClick={() => { setBookedProvider(bookingRequest); setBookingRequest(null); }}>Confirm Booking</button></div>
         </section>
       </div>}
 
