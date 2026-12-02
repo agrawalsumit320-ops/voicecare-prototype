@@ -34,7 +34,7 @@ PROVIDERS = [
     {
         "provider_id": "bhr-gp-01",
         "name": "District Hospital & Family Care Clinic",
-        "specialty": "General Medicine",
+        "specialty": "General Physician & Cardiology",
         "kind": "Clinic",
         "address": "Civil Lines, Bahraich, Uttar Pradesh",
         "distance_km": 1.2,
@@ -45,7 +45,7 @@ PROVIDERS = [
     {
         "provider_id": "bhr-gp-02",
         "name": "Awadh Care & ENT Clinic",
-        "specialty": "General Medicine & ENT",
+        "specialty": "General Physician & ENT",
         "kind": "Clinic",
         "address": "Hospital Road, Ghantaghar, Bahraich",
         "distance_km": 2.0,
