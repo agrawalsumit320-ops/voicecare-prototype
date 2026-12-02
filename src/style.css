@@ -41,6 +41,7 @@ button { cursor: pointer; }
 .system-toggle:hover, .system-toggle.active { color: var(--green); border-color: #b7cfc0; background: #f5faf6; }
 .system-toggle svg:last-child { color: #9aa69e; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
+.header-mode { color: #78867d; font: 8px "DM Mono", monospace; letter-spacing: .55px; white-space: nowrap; }
 .settings-toggle { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #e2e8e1; border-radius: 8px; color: #62736a; background: #fbfcf9; }
 .settings-toggle:hover { color: var(--green); border-color: #b7cfc0; background: #f5faf6; }
 
@@ -87,9 +88,12 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .text-demo { display: flex; gap: 8px; max-width: 515px; margin: 0 auto; height: 45px; border: 1px solid #e2e8e0; border-radius: 9px; padding: 4px 5px 4px 14px; background: rgba(255,255,255,.63); box-shadow: 0 3px 14px rgba(47,73,55,.025); transition: .2s ease; }
 .text-demo:focus-within { border-color: #a9c5b1; background: #fff; box-shadow: 0 4px 18px rgba(47,73,55,.07); }
 .text-demo input { min-width: 0; flex: 1; border: 0; outline: 0; color: #35473e; font-size: 12px; background: transparent; }
+.text-demo .file-input { display: none; }
+.attach-file { width: 27px; flex: 0 0 auto; display: grid; place-items: center; color: #839188; cursor: pointer; }
+.attach-file:hover { color: #47745e; }
 .text-demo input::placeholder { color: #a3ada6; }
-.text-demo button { width: 34px; border: 0; border-radius: 6px; color: #fff; background: #47745e; display: grid; place-items: center; transition: .2s; }
-.text-demo button:disabled { background: #e6ece5; color: #9ca89f; cursor: default; }
+.text-demo .send-message { width: 34px; flex: 0 0 auto; border: 0; border-radius: 6px; color: #fff; background: #47745e; display: grid; place-items: center; transition: .2s; }
+.text-demo .send-message:disabled { background: #e6ece5; color: #9ca89f; cursor: default; }
 .quick-prompts { display: flex; justify-content: center; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
 .quick-prompts button { border: 1px solid #e6ebe4; color: #78867d; background: transparent; border-radius: 20px; padding: 7px 10px 7px 12px; font-size: 10px; transition: .2s; }
 .quick-prompts button:hover { border-color: #b9d0bf; color: #3e7055; background: #f1f7f1; }
@@ -136,6 +140,21 @@ h1 em { font-family: "Playfair Display", serif; font-weight: 500; color: #4a7964
 .provider-row:last-child { border-bottom: 0; padding-bottom: 2px; }
 .provider-avatar { height: 28px; width: 28px; border-radius: 8px; background: #eff4ef; color: #588067; display: grid; place-items: center; font: 13px "Playfair Display", serif; }
 .provider-info { flex: 1; min-width: 0; }
+.journey-card .action-title h3, .triage-card .action-title h3 { margin-top: 2px; }
+.journey-timeline { display: grid; gap: 0; margin: 14px 0 0; padding: 0; list-style: none; }
+.journey-timeline li { min-height: 48px; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; border-bottom: 1px solid #f0f2ef; }
+.journey-timeline li > span { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: #47745e; background: #edf4ee; font-size: 9px; }
+.journey-timeline li div b, .journey-timeline li div small { display: block; }
+.journey-timeline li div b { color: #4a5b50; font-size: 10px; }
+.journey-timeline li div small { margin-top: 3px; color: #99a39b; font-size: 8px; }
+.journey-timeline li > strong { color: #526e5a; font-size: 10px; }
+.journey-total { display: flex; align-items: center; justify-content: space-between; padding: 11px 0 8px; color: #58695e; font-size: 10px; font-weight: 600; }
+.journey-total b { color: #345f47; font-size: 16px; }
+.savings-badge { width: fit-content; margin-bottom: 10px; padding: 6px 8px; border-radius: 20px; color: #34704c; background: #e9f5e9; font-size: 9px; font-weight: 600; }
+.triage-warning { margin-top: 13px; padding: 9px 10px; border: 1px solid #f1dfab; border-radius: 7px; color: #725b24; background: #fff7dc; font-size: 10px; font-weight: 600; }
+.triage-document { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: #56675d; font-size: 10px; }
+.triage-document span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.triage-card > p { margin: 9px 0 11px; color: #7e8d83; font-size: 10px; line-height: 1.55; }
 .provider-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #47574d; font-size: 10px; }
 .provider-info span { display: block; margin-top: 3px; color: #99a39b; font-size: 8px; }
 .provider-info small { display: block; margin-top: 3px; color: #829087; font-size: 8px; line-height: 1.4; }
