@@ -343,7 +343,7 @@ function App() {
           <div className="rail-item"><span className="rail-icon mint"><IndianRupee size={16} /></span><div><b>Know the cost upfront</b><small>Transparent local pricing</small></div></div>
           <div className="rail-item"><span className="rail-icon peach"><BadgeCheck size={16} /></span><div><b>Your consent comes first</b><small>ABHA records stay in your hands</small></div></div>
           <div className="rail-item"><span className="rail-icon lilac"><PhoneCall size={16} /></span><div><b>Help when it matters</b><small>Emergency support, always visible</small></div></div>
-          <div className="city-chip"><span className="city-pin">⌖</span><span>Starting in <b>Indore, Madhya Pradesh</b></span><ChevronDown size={14} /></div>
+          <div className="city-chip"><span className="city-pin">⌖</span><span><input defaultValue="Indore, Madhya Pradesh" placeholder="Enter city..." className="bg-transparent font-semibold outline-none w-full" onKeyDown={(e) => { if (e.key === "Enter" && e.currentTarget.value.trim()) { setInput("Find clinics in " + e.currentTarget.value.trim()); } }} /></span><ChevronDown size={14} /></div>
           <div className="trust-note"><ShieldCheck size={14} /><span>HealNav AI helps you navigate care. It doesn’t replace a doctor.</span></div>
         </aside>
       </main>
