@@ -25,7 +25,7 @@ type Emergency = {
   nearest_ward: { name: string; address: string };
 };
 
-const API_WS = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/voice`;
+const API_WS = "wss://://onrender.com";
 
 function formatTime() {
   return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date());
