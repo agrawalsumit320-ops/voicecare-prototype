@@ -25,7 +25,8 @@ type Emergency = {
   nearest_ward: { name: string; address: string };
 };
 
-const API_WS = "wss://healnav-ai.onrender.com/ws/voice";
+const API_BASE = import.meta.env.VITE_API_URL || "https://healnav-ai.onrender.com";
+const API_WS = `${API_BASE.replace(/^http/, "ws").replace(/\/+$/, "")}/ws/voice`;
 
 function formatTime() {
   return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date());
