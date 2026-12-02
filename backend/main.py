@@ -228,7 +228,7 @@ def search_care_providers(
     city_q = city.split(",")[0].strip().lower()
     matching = [
         p for p in PROVIDERS
-        if (city_q in p["address"].lower() or city_q in p["name"].lower() or city_q == "indore") and (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
+        if (city_q in p["address"].lower() or city_q in p["name"].lower() or (city_q not in "bahraich" and "indore" in p["address"].lower())) and (specialty.lower() in p["specialty"].lower() or specialty.lower() in {"any", "doctor", "physician"})
         and p["consultation_fee_inr"] <= max_budget_inr
     ]
     return {
@@ -425,10 +425,10 @@ async def demo_reply(websocket: WebSocket, text: str, state: dict[str, Any]) -> 
         specialty = "Cardiology" if any(word in normalized for word in ("cardio", "heart", "chest")) else "General Physician"
         result = run_tool(
             "search_care_providers",
-            {"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000},
+            {"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": "Indore" if "indore" in normalized else "Lucknow" if "lucknow" in normalized else "Delhi" if "delhi" in normalized else "Bahraich"},
             state,
         )
-        await send_event(websocket, "tool_call", name="search_care_providers", arguments={"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000}, result=result)
+        await send_event(websocket, "tool_call", name="search_care_providers", arguments={"specialty": specialty, "city_tier": "Tier 2", "max_budget_inr": 10000, "city": "Indore" if "indore" in normalized else "Lucknow" if "lucknow" in normalized else "Delhi" if "delhi" in normalized else "Bahraich"}, result=result)
         providers = result["providers"]
         await send_event(websocket, "provider_results", providers=providers)
         if providers:
