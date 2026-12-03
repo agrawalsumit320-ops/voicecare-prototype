@@ -19,6 +19,8 @@ except ImportError:
     genai = None
     types = None
 
+DEFAULT_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+
 app = FastAPI(title="HealNav AI Health Navigator API", version="0.1.0")
 DEFAULT_CITY = os.getenv("DEFAULT_CITY", "").strip()
 EMERGENCY_NUMBERS = [
@@ -26,13 +28,33 @@ EMERGENCY_NUMBERS = [
     for number in os.getenv("EMERGENCY_NUMBERS", "112,108").split(",")
     if number.strip()
 ]
+
+# FRONTEND_ORIGIN can be one URL or several comma-separated URLs.
+# Trailing slashes are removed: "https://x.com/" does not match "https://x.com".
+FRONTEND_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "FRONTEND_ORIGIN", "http://localhost:5173,http://localhost:4173"
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def get_api_key() -> str:
+    # Prefer GOOGLE_API_KEY, fall back to GEMINI_API_KEY.
+    return (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
+
+
+def get_live_model() -> str:
+    return os.getenv("GEMINI_LIVE_MODEL", DEFAULT_LIVE_MODEL)
+
 
 SYSTEM_PROMPT = """You are HealNav AI, an empathetic healthcare navigator for people in Tier-2 and Tier-3 India. You are not a doctor. Never diagnose, interpret test results as a diagnosis, or prescribe/recommend medication. Help understand symptoms, suggest an appropriate care setting, find transparent local care, and support consent-led ABDM record access.
 
@@ -80,6 +102,8 @@ SYMPTOM_DURATION = re.compile(
     r"एक सप्ताह से|दो सप्ताह से|काफी समय से|से अधिक",
     re.IGNORECASE,
 )
+
+
 def symptom_duration_recommendation(text: str, city: str = "") -> str | None:
     if not SYMPTOM_DURATION.search(text):
         return None
@@ -332,15 +356,21 @@ async def handle_gemini(
     initial_message: dict[str, Any] | None = None,
 ) -> None:
     if genai is None or types is None:
-        await send_event(websocket, "error", message="Google GenAI SDK is not installed. Start the backend with backend/requirements.txt.")
+        await send_event(
+            websocket,
+            "error",
+            message="Google GenAI SDK is not installed. Start the backend with backend/requirements.txt.",
+        )
         return
+
     client = genai.Client(api_key=api_key)
-    model = os.getenv(
-        "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
-    )
+    model = get_live_model()
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        system_instruction=f"{SYSTEM_PROMPT}\nThe patient's selected location is {state.get('city', DEFAULT_CITY)}. Use this city for local care searches.",
+        system_instruction=(
+            f"{SYSTEM_PROMPT}\nThe patient's selected location is "
+            f"{state.get('city', DEFAULT_CITY)}. Use this city for local care searches."
+        ),
         tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
@@ -353,7 +383,9 @@ async def handle_gemini(
             async def client_to_model() -> None:
                 async def forward_message(message: dict[str, Any]) -> None:
                     kind = message.get("type")
-                    if kind == "text":
+                    if kind == "configure":
+                        state["city"] = str(message.get("city") or state.get("city") or DEFAULT_CITY)
+                    elif kind == "text":
                         text = str(message.get("text", "")).strip()
                         if text:
                             state["city"] = str(message.get("city") or state.get("city") or DEFAULT_CITY)
@@ -383,55 +415,65 @@ async def handle_gemini(
                     await forward_message(await websocket.receive_json())
 
             async def model_to_client() -> None:
-                async for response in session.receive():
-                    server_content = getattr(response, "server_content", None)
-                    if server_content:
-                        was_interrupted = bool(getattr(server_content, "interrupted", False))
-                        if was_interrupted:
-                            await send_event(websocket, "interrupted")
-                        input_transcription = getattr(server_content, "input_transcription", None)
-                        if input_transcription and input_transcription.text:
-                            await send_event(websocket, "user_transcript", text=input_transcription.text)
+                # receive() yields the messages of one model turn and then ends.
+                # The outer loop keeps the session alive for the next turns.
+                while True:
+                    async for response in session.receive():
+                        server_content = getattr(response, "server_content", None)
+                        if server_content:
+                            was_interrupted = bool(getattr(server_content, "interrupted", False))
+                            if was_interrupted:
+                                await send_event(websocket, "interrupted")
 
-                        output_transcription = getattr(server_content, "output_transcription", None)
-                        if output_transcription and output_transcription.text:
-                            await send_event(websocket, "assistant_transcript", text=output_transcription.text)
+                            input_transcription = getattr(server_content, "input_transcription", None)
+                            if input_transcription and input_transcription.text:
+                                await send_event(websocket, "user_transcript", text=input_transcription.text)
 
-                        turn = getattr(server_content, "model_turn", None)
-                        if turn and not was_interrupted:
-                            for part in turn.parts or []:
-                                inline = getattr(part, "inline_data", None)
-                                if inline and inline.data:
-                                    await send_event(websocket, "audio", data=base64.b64encode(inline.data).decode("ascii"), mime_type="audio/pcm;rate=24000")
-                        if getattr(server_content, "turn_complete", False):
-                            await send_event(websocket, "turn_complete")
+                            output_transcription = getattr(server_content, "output_transcription", None)
+                            if output_transcription and output_transcription.text:
+                                await send_event(websocket, "assistant_transcript", text=output_transcription.text)
 
-                    tool_call = getattr(response, "tool_call", None)
-                    if tool_call:
-                        responses = []
-                        for function_call in tool_call.function_calls or []:
-                            name = function_call.name
-                            arguments = dict(function_call.args or {})
-                            result = run_tool(name, arguments, state)
-                            await send_event(websocket, "tool_call", name=name, arguments=arguments, result=result)
-                            responses.append(
-                                types.FunctionResponse(
-                                    id=function_call.id,
-                                    name=name,
-                                    response=result,
+                            turn = getattr(server_content, "model_turn", None)
+                            if turn and not was_interrupted:
+                                for part in turn.parts or []:
+                                    inline = getattr(part, "inline_data", None)
+                                    if inline and inline.data:
+                                        await send_event(
+                                            websocket,
+                                            "audio",
+                                            data=base64.b64encode(inline.data).decode("ascii"),
+                                            mime_type="audio/pcm;rate=24000",
+                                        )
+
+                            if getattr(server_content, "turn_complete", False):
+                                await send_event(websocket, "turn_complete")
+
+                        tool_call = getattr(response, "tool_call", None)
+                        if tool_call:
+                            responses = []
+                            for function_call in tool_call.function_calls or []:
+                                name = function_call.name
+                                arguments = dict(function_call.args or {})
+                                result = run_tool(name, arguments, state)
+                                await send_event(websocket, "tool_call", name=name, arguments=arguments, result=result)
+                                responses.append(
+                                    types.FunctionResponse(
+                                        id=function_call.id,
+                                        name=name,
+                                        response=result,
+                                    )
                                 )
-                            )
-                        if responses:
-                            await session.send_tool_response(function_responses=responses)
+                            if responses:
+                                await session.send_tool_response(function_responses=responses)
 
-                    usage = getattr(response, "usage_metadata", None)
-                    if usage:
-                        await send_event(
-                            websocket,
-                            "usage",
-                            prompt_tokens=getattr(usage, "prompt_token_count", 0) or 0,
-                            response_tokens=getattr(usage, "response_token_count", 0) or 0,
-                        )
+                        usage = getattr(response, "usage_metadata", None)
+                        if usage:
+                            await send_event(
+                                websocket,
+                                "usage",
+                                prompt_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+                                response_tokens=getattr(usage, "response_token_count", 0) or 0,
+                            )
 
             tasks = [
                 asyncio.create_task(client_to_model()),
@@ -450,19 +492,23 @@ async def handle_gemini(
         await send_event(websocket, "error", message=f"Gemini Live session ended: {exc}")
 
 
+@app.get("/")
+async def root() -> dict[str, Any]:
+    return {"ok": True, "service": "HealNav AI backend"}
+
+
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
+    # Debug info only. The key value and its length are never returned.
     return {
         "ok": True,
-        "mode": "live" if os.getenv("GOOGLE_API_KEY") else "text",
+        "mode": "live" if get_api_key() else "text",
         "google_key_found": bool(os.getenv("GOOGLE_API_KEY")),
-        "google_key_length": len(os.getenv("GOOGLE_API_KEY", "")),
         "gemini_key_found": bool(os.getenv("GEMINI_API_KEY")),
-        "model": os.getenv(
-            "GEMINI_LIVE_MODEL",
-            "gemini-2.5-flash-native-audio-preview-12-2025"
-        ),
+        "model": get_live_model(),
+        "frontend_origins": FRONTEND_ORIGINS,
     }
+
 
 @app.get("/api/providers")
 async def providers() -> dict[str, Any]:
@@ -481,7 +527,8 @@ async def voice_socket(websocket: WebSocket) -> None:
         if initial_message.get("type") == "configure":
             state["city"] = str(initial_message.get("city") or DEFAULT_CITY)
             initial_message = None
-        api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+
+        api_key = get_api_key()
         if api_key:
             await handle_gemini(websocket, state, api_key, initial_message)
             return
@@ -506,7 +553,11 @@ async def voice_socket(websocket: WebSocket) -> None:
                     str(message.get("city") or state["city"]),
                 )
             elif message.get("type") == "audio":
-                await send_event(websocket, "assistant_text", text="Live audio is not enabled. Use browser speech input or type your message; live voice requires a server-configured API key.")
+                await send_event(
+                    websocket,
+                    "assistant_text",
+                    text="Live audio is not enabled. Use browser speech input or type your message; live voice requires a server-configured API key.",
+                )
             elif message.get("type") == "interrupt":
                 await send_event(websocket, "interrupted")
     except WebSocketDisconnect:
