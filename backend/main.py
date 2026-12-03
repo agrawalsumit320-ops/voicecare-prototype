@@ -19,7 +19,7 @@ except ImportError:
     genai = None
     types = None
 
-DEFAULT_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+DEFAULT_LIVE_MODEL = "gemini-live-2.5-flash-native-audio"
 
 app = FastAPI(title="HealNav AI Health Navigator API", version="0.1.0")
 DEFAULT_CITY = os.getenv("DEFAULT_CITY", "").strip()
@@ -354,14 +354,13 @@ async def handle_gemini(
     state: dict[str, Any],
     api_key: str,
     initial_message: dict[str, Any] | None = None,
-) -> None:
+) -> str | None:
+    # Returns None when the live session ran (or the client left).
+    # Returns an error string when the live connection could not be opened,
+    # so the caller can fall back to text mode.
     if genai is None or types is None:
-        await send_event(
-            websocket,
-            "error",
-            message="Google GenAI SDK is not installed. Start the backend with backend/requirements.txt.",
-        )
-        return
+        print("Google GenAI SDK is not installed.", flush=True)
+        return "Google GenAI SDK is not installed"
 
     client = genai.Client(api_key=api_key)
     model = get_live_model()
@@ -376,8 +375,10 @@ async def handle_gemini(
         output_audio_transcription=types.AudioTranscriptionConfig(),
     )
 
+    started = False
     try:
         async with client.aio.live.connect(model=model, config=config) as session:
+            started = True
             await send_event(websocket, "mode", mode="live", model=model)
 
             async def client_to_model() -> None:
@@ -415,7 +416,7 @@ async def handle_gemini(
                     await forward_message(await websocket.receive_json())
 
             async def model_to_client() -> None:
-                # receive() yields the messages of one model turn and then ends.
+                # receive() yields one model turn and then ends.
                 # The outer loop keeps the session alive for the next turns.
                 while True:
                     async for response in session.receive():
@@ -487,9 +488,48 @@ async def handle_gemini(
                 if error:
                     raise error
     except WebSocketDisconnect:
-        return
+        return None
     except Exception as exc:
+        if not started:
+            # The live connection never opened. Caller falls back to text mode.
+            print(f"Gemini Live connect failed (model={model}): {exc}", flush=True)
+            return str(exc)
         await send_event(websocket, "error", message=f"Gemini Live session ended: {exc}")
+    return None
+
+
+async def run_text_mode(
+    websocket: WebSocket,
+    state: dict[str, Any],
+    initial_message: dict[str, Any] | None,
+) -> None:
+    await send_event(websocket, "mode", mode="text")
+    if initial_message and initial_message.get("type") == "text":
+        await handle_text_message(
+            websocket,
+            str(initial_message.get("text", "")).strip(),
+            state,
+            str(initial_message.get("city") or state["city"]),
+        )
+    while True:
+        message = await websocket.receive_json()
+        if message.get("type") == "configure":
+            state["city"] = str(message.get("city") or DEFAULT_CITY)
+        elif message.get("type") == "text":
+            await handle_text_message(
+                websocket,
+                str(message.get("text", "")).strip(),
+                state,
+                str(message.get("city") or state["city"]),
+            )
+        elif message.get("type") == "audio":
+            await send_event(
+                websocket,
+                "assistant_text",
+                text="Live audio is not enabled. Use browser speech input or type your message; live voice requires a server-configured API key.",
+            )
+        elif message.get("type") == "interrupt":
+            await send_event(websocket, "interrupted")
 
 
 @app.get("/")
@@ -530,35 +570,16 @@ async def voice_socket(websocket: WebSocket) -> None:
 
         api_key = get_api_key()
         if api_key:
-            await handle_gemini(websocket, state, api_key, initial_message)
-            return
-
-        await send_event(websocket, "mode", mode="text")
-        if initial_message and initial_message.get("type") == "text":
-            await handle_text_message(
+            error = await handle_gemini(websocket, state, api_key, initial_message)
+            if error is None:
+                return
+            # Live could not open. Continue in text mode so the user still gets answers.
+            await send_event(
                 websocket,
-                str(initial_message.get("text", "")).strip(),
-                state,
-                str(initial_message.get("city") or state["city"]),
+                "assistant_text",
+                text="Live voice abhi available nahi hai. Aap type karke poochh sakte hain, main text mode me help karunga.",
             )
-        while True:
-            message = await websocket.receive_json()
-            if message.get("type") == "configure":
-                state["city"] = str(message.get("city") or DEFAULT_CITY)
-            elif message.get("type") == "text":
-                await handle_text_message(
-                    websocket,
-                    str(message.get("text", "")).strip(),
-                    state,
-                    str(message.get("city") or state["city"]),
-                )
-            elif message.get("type") == "audio":
-                await send_event(
-                    websocket,
-                    "assistant_text",
-                    text="Live audio is not enabled. Use browser speech input or type your message; live voice requires a server-configured API key.",
-                )
-            elif message.get("type") == "interrupt":
-                await send_event(websocket, "interrupted")
+
+        await run_text_mode(websocket, state, initial_message)
     except WebSocketDisconnect:
         return
