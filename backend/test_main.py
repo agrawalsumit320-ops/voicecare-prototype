@@ -174,14 +174,39 @@ class SymptomDurationFallbackTests(unittest.TestCase):
                 self.assertIn(travel_option, reply)
                 self.assertIn(local_ride, reply)
 
-    def test_unknown_english_symptom_with_duration_gets_general_physician_plan(self):
-        reply = symptom_duration_recommendation(
-            "I have a sore throat for 5 days", "Bahraich, Uttar Pradesh"
+    def test_unlisted_english_and_hinglish_symptoms_get_structured_plans(self):
+        examples = (
+            ("migraine for 5 days", "migraine"),
+            ("3 din se pet mein jalan", "pet mein jalan"),
         )
-        self.assertIn("General Physician", reply)
-        self.assertIn("Care plan", reply)
-        self.assertIn("IRCTC", reply)
-        self.assertIn("Patient-friendly stay", reply)
+        for phrase, symptom in examples:
+            with self.subTest(phrase=phrase):
+                reply = symptom_duration_recommendation(phrase, "Bahraich, Uttar Pradesh")
+                self.assertIsNotNone(reply)
+                self.assertIn(symptom, reply.lower())
+                self.assertIn("General Physician", reply)
+                self.assertIn("IRCTC", reply)
+                self.assertIn("Patient-friendly stay", reply)
+
+    def test_demo_websocket_returns_structured_plan_for_unlisted_symptoms(self):
+        with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
+            with TestClient(app) as client:
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Bahraich, Uttar Pradesh"})
+                    self.assertEqual(websocket.receive_json()["type"], "mode")
+                    for phrase in ("migraine for 5 days", "3 din se pet mein jalan"):
+                        with self.subTest(phrase=phrase):
+                            websocket.send_json({
+                                "type": "text",
+                                "text": phrase,
+                                "city": "Bahraich, Uttar Pradesh",
+                            })
+                            self.assertEqual(websocket.receive_json()["type"], "user_transcript")
+                            response = websocket.receive_json()
+                            self.assertEqual(response["type"], "assistant_text")
+                            self.assertIn("## Care plan", response["text"])
+                            self.assertIn("IRCTC", response["text"])
+                            self.assertIn("Patient-friendly stay", response["text"])
 
     def test_demo_websocket_uses_current_city_for_hinglish_symptom_reply(self):
         with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):

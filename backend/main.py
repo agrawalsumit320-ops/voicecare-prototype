@@ -213,6 +213,14 @@ SYMPTOM_SPECIALTIES = (
     (re.compile(r"dizz|chakkar|चक्कर", re.I), "General Physician", "dizziness", "chakkar", "चक्कर", "A physician can assess persistent dizziness and decide whether specialist evaluation is needed.", "चिकित्सक लगातार चक्कर का आकलन करके आगे की जांच की ज़रूरत तय कर सकते हैं।", "Physician lagataar chakkar assess karke aage ki jaanch decide kar sakte hain."),
     (re.compile(r"pain|ache|dard|दर्द|पीड़ा", re.I), "General Physician", "pain", "dard", "दर्द", "A general physician can assess the symptom and decide whether a specialist is needed.", "सामान्य चिकित्सक लक्षण का आकलन करके ज़रूरत पड़ने पर विशेषज्ञ के पास भेज सकते हैं।", "General physician symptom assess karke zaroorat par specialist ko refer kar sakte hain."),
 )
+UNLISTED_SYMPTOMS = re.compile(
+    r"\b(?:migraine|migrain|sore throat|cold|flu|fatigue|tiredness|weakness|"
+    r"giddiness|constipation|acidity|heartburn|indigestion|bloating|itching|"
+    r"burning|swelling|numbness|tingling|cramps?|toothache|earache|stiffness|"
+    r"body ache|pet\s+(?:mein|me)\s+jalan|gale\s+mein\s+dard|thakan|kamzori|"
+    r"jalan|sujan|kabz|gas)\b|माइग्रेन|गले में दर्द|जलन|थकान|कमजोरी|सूजन|कब्ज़?",
+    re.I,
+)
 CONFIRMATION = re.compile(
     r"^\s*(?:(?:yes|yeah|yep)(?:\s*[,!.]?\s*(?:confirm(?: it)?|please|go ahead|book it|do it))?"
     r"|confirm(?:ed)?|i confirm|हाँ|हां|जी हाँ|पक्का)\s*[.! ]*$",
@@ -231,18 +239,21 @@ def symptom_duration_recommendation(text: str, city: str) -> str | None:
         None,
     )
     if match is None:
-        if not re.search(
+        symptom_match = UNLISTED_SYMPTOMS.search(text)
+        has_symptom_context = re.search(
             r"\b(?:i have|i've had|having|suffering|mujhe|mere|meri|mera|ho raha|ho rahi|"
             r"problem|symptom|pain|dard)\b|[\u0900-\u097f]",
             text,
             re.I,
-        ):
+        )
+        if not symptom_match and not has_symptom_context:
             return None
+        symptom_label = symptom_match.group(0) if symptom_match else "symptoms"
         match = (
             "General Physician",
-            "symptoms",
-            "symptoms",
-            "लक्षण",
+            symptom_label,
+            symptom_label,
+            symptom_label if re.search(r"[\u0900-\u097f]", symptom_label) else "लक्षण",
             "A general physician can assess persistent symptoms and decide whether a specialist is needed.",
             "सामान्य चिकित्सक लगातार बने लक्षणों का आकलन करके ज़रूरत पड़ने पर विशेषज्ञ के पास भेज सकते हैं।",
             "General physician persistent symptoms assess karke zaroorat par specialist ko refer kar sakte hain.",
