@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
@@ -584,27 +584,3 @@ async def voice_socket(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         return
         
-SAMPLE_PROVIDERS = {
-    "delhi": [
-        {"name": "Dr. Ananya Sharma", "speciality": "General Physician", "address": "Saket, New Delhi", "phone": "+91-00000-00001"},
-        {"name": "Dr. Rakesh Mehta", "speciality": "Cardiologist", "address": "Lajpat Nagar, New Delhi", "phone": "+91-00000-00002"},
-    ],
-    "mumbai": [
-        {"name": "Dr. Priya Iyer", "speciality": "Pediatrician", "address": "Andheri West, Mumbai", "phone": "+91-00000-00003"},
-        {"name": "Dr. Sameer Khan", "speciality": "Diabetologist", "address": "Bandra, Mumbai", "phone": "+91-00000-00004"},
-    ],
-    "lucknow": [
-        {"name": "Dr. Neha Verma", "speciality": "Gynecologist", "address": "Hazratganj, Lucknow", "phone": "+91-00000-00005"},
-        {"name": "Dr. Arvind Singh", "speciality": "Orthopedic", "address": "Gomti Nagar, Lucknow", "phone": "+91-00000-00006"},
-    ],
-}
-
-@app.get("/api/providers")
-def list_providers(city: str = Query(..., min_length=2)):
-    results = SAMPLE_PROVIDERS.get(city.strip().lower(), [])
-    return {
-        "city": city,
-        "count": len(results),
-        "providers": results,
-        "note": "Sample demo data. Details ko provider se directly verify karein.",
-    }
