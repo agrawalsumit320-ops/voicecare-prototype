@@ -118,6 +118,8 @@ SYSTEM_PROMPT = """You are HealNav AI, an empathetic healthcare navigator for pe
 
 Speak in concise, natural, one-question-at-a-time turns. Automatically follow the user's language and code-switch naturally across Hindi, English, Hinglish, and regional Indian languages. Do not ask the user to select a language.
 
+When a user describes a symptom and how long it has lasted, respond empathetically in the exact language they used (Hindi, Hinglish, or English). Recommend the appropriate kind of medical specialist based on the symptom and duration (for example, a cough lasting over a month should be assessed by a Pulmonologist / Chest Specialist or General Physician). Use the patient's most recently selected city to suggest a realistic local care setting, such as a district hospital, local clinic, or relevant specialist in that city; do not invent provider names or claim availability. Briefly advise urgent care for red flags such as high fever, unexplained weight loss, blood, or severe/worsening symptoms.
+
 SAFETY: If the user reports chest pain, severe breathlessness, stroke signs (face drooping, arm weakness, speech difficulty), unconsciousness, severe bleeding, or another immediate danger, stop routine triage and immediately tell them to call India's ambulance number 108 or 112 and go to the nearest emergency ward. Do not delay for questions or booking. The interface displays emergency contacts and the nearest listed emergency ward in the user's city.
 
 BOOKING READ-BACK (mandatory): Never call book_appointment until you have spoken a clear read-back that includes the exact provider name, appointment date/time, and exact out-of-pocket cost in rupees, then the user has verbally said a clear Yes/Confirm after that read-back. The server independently validates this sequence. A prior yes, implied consent, or a button press is not confirmation. If not confirmed, ask one short question and do not call the booking tool. Never claim a booking succeeded until the tool returns success."""
@@ -188,11 +190,72 @@ RED_FLAGS = re.compile(
     r"चेहरा टेढ़ा|बोलने में दिक्कत",
     re.IGNORECASE,
 )
+SYMPTOM_DURATION = re.compile(
+    r"\b\d+\s*(?:days?|weeks?|months?|years?|din|dino|hafte?|hafton|mahine?|mahinon|saal)\b|"
+    r"\b(?:one|two|three|four|five|several|few|ek|do|teen|chaar|kai)\s+"
+    r"(?:days?|weeks?|months?|years?|din|dino|hafte?|hafton|mahine?|mahinon|saal)\b|"
+    r"\b(?:since|for)\s+(?:the\s+)?(?:last\s+)?(?:few\s+|several\s+)?"
+    r"(?:days?|weeks?|months?|years?|day|week|month|year)\b|"
+    r"\bse\s+(?:zyada|jyada|adhik|kafi\s+samay)\b|"
+    r"कई दिनों से|कई हफ्तों से|कई महीनों से|एक महीने से|दो महीने से|"
+    r"एक सप्ताह से|दो सप्ताह से|काफी समय से|से अधिक",
+    re.IGNORECASE,
+)
+SYMPTOM_SPECIALTIES = (
+    (re.compile(r"cough|khanshi|khansi|khaansi|खांसी|खाँसी", re.I), "Pulmonologist / Chest Specialist or General Physician", "cough", "khansi", "खांसी"),
+    (re.compile(r"fever|bukhar|बुखार|ज्वर", re.I), "General Physician / Internal Medicine Physician", "fever", "bukhar", "बुखार"),
+    (re.compile(r"headache|head pain|sar dard|sir dard|सिर दर्द|सर दर्द", re.I), "General Physician; Neurologist if persistent or severe", "headache", "sir dard", "सिरदर्द"),
+    (re.compile(r"stomach|abdominal|pet dard|पेट दर्द|पेट में दर्द", re.I), "General Physician / Gastroenterologist", "stomach pain", "pet dard", "पेट दर्द"),
+    (re.compile(r"joint|knee|back pain|ghutne ka dard|jodon ka dard|जोड़ों का दर्द|घुटने का दर्द|कमर दर्द", re.I), "General Physician / Orthopedic Specialist", "joint or back pain", "jodon ya kamar ka dard", "जोड़ों या कमर का दर्द"),
+    (re.compile(r"pain|ache|dard|दर्द|पीड़ा", re.I), "General Physician", "pain", "dard", "दर्द"),
+)
 CONFIRMATION = re.compile(
     r"^\s*(?:(?:yes|yeah|yep)(?:\s*[,!.]?\s*(?:confirm(?: it)?|please|go ahead|book it|do it))?"
     r"|confirm(?:ed)?|i confirm|हाँ|हां|जी हाँ|पक्का)\s*[.! ]*$",
     re.I,
 )
+
+
+def symptom_duration_recommendation(text: str, city: str) -> str | None:
+    if not SYMPTOM_DURATION.search(text):
+        return None
+
+    match = next(
+        ((specialty, english_symptom, hinglish_symptom, hindi_symptom)
+         for pattern, specialty, english_symptom, hinglish_symptom, hindi_symptom in SYMPTOM_SPECIALTIES
+         if pattern.search(text)),
+        None,
+    )
+    if not match:
+        return None
+
+    specialty, english_symptom, hinglish_symptom, hindi_symptom = match
+    city_name = city.split(",", 1)[0].strip() or DEFAULT_CITY.split(",", 1)[0]
+    has_devanagari = bool(re.search(r"[\u0900-\u097f]", text))
+    is_hinglish = not has_devanagari and bool(
+        re.search(r"\b(?:mujhe|khanshi|khansi|khaansi|bukhar|dard|mahine|din|haft|se|ho rahi|ho rha)\b", text, re.I)
+    )
+
+    if has_devanagari:
+        return (
+            f"इतने समय से {hindi_symptom} होना परेशान करने वाला हो सकता है। मैं निदान नहीं कर सकता/सकती, "
+            f"लेकिन इसके लिए जल्द {specialty} से जांच करवाएं। {city_name} में जिला अस्पताल या स्थानीय "
+            f"क्लिनिक से शुरुआत करें। तेज बुखार, बिना कारण वजन घटना, खून आना, या सांस लेने में गंभीर "
+            "दिक्कत हो तो तुरंत आपातकालीन चिकित्सा लें।"
+        )
+    if is_hinglish:
+        return (
+            f"Itne time se {hinglish_symptom} rehna pareshan kar sakta hai. Main diagnosis nahi kar sakta/sakti, "
+            f"lekin aap jald {specialty} ko dikhaiye. {city_name} mein district hospital ya local clinic "
+            "se shuru karein. Tez bukhar, bina wajah weight loss, blood, ya saans lene mein zyada dikkat "
+            "ho to turant emergency care lein."
+        )
+    return (
+        f"I’m sorry you’ve been dealing with {english_symptom} for so long. I can’t diagnose you, but please arrange "
+        f"a timely assessment with a {specialty}. In {city_name}, start with a district hospital or local "
+        "clinic. Seek urgent care if you have a high fever, unexplained weight loss, blood, or severe "
+        "breathing difficulty."
+    )
 
 
 def new_session_state() -> dict[str, Any]:
@@ -502,6 +565,11 @@ async def demo_reply(
         )
         return
 
+    symptom_reply = symptom_duration_recommendation(text, state["city"])
+    if symptom_reply:
+        await send_event(websocket, "assistant_text", text=symptom_reply)
+        return
+
     if CONFIRMATION.match(text) and state.get("readback_spoken"):
         await send_event(
             websocket,
@@ -599,7 +667,13 @@ async def handle_gemini(
                             state["confirmation_via_voice"] = False
                             state["last_input"] = text
                             await send_event(websocket, "user_transcript", text=text)
-                            await session.send_realtime_input(text=text)
+                            await session.send_realtime_input(
+                                text=(
+                                    f"[Context only: the patient's selected city is {state['city']}. "
+                                    "Use it for local care recommendations; do not treat this context as "
+                                    f"the user's language.]\nUser message: {text}"
+                                )
+                            )
                     elif kind == "audio":
                         audio_bytes = base64.b64decode(message.get("data", ""))
                         if audio_bytes:

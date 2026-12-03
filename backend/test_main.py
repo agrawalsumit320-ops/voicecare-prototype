@@ -10,6 +10,7 @@ from main import (
     emergency_location,
     new_session_state,
     detect_tertiary_care,
+    symptom_duration_recommendation,
     provider_by_id,
     RED_FLAGS,
     search_care_providers,
@@ -133,6 +134,46 @@ class TertiaryCareDetectionTests(unittest.TestCase):
                     referral = next(event for event in events if event["type"] == "tertiary_referral")
                     self.assertEqual(referral["specialty"], "Hemato-Oncology / Medical Oncology")
                     self.assertEqual(referral["city"], "Bahraich, Uttar Pradesh")
+
+
+class SymptomDurationFallbackTests(unittest.TestCase):
+    def test_hinglish_cough_with_duration_gets_local_specialist_advice(self):
+        reply = symptom_duration_recommendation(
+            "Mujhe 1 months se jyada ho gye khanshi aa rhi hai",
+            "Bahraich, Uttar Pradesh",
+        )
+        self.assertIn("Pulmonologist / Chest Specialist", reply)
+        self.assertIn("Bahraich", reply)
+        self.assertIn("Tez bukhar", reply)
+        self.assertNotIn("I’m here to help you find the right care", reply)
+
+    def test_hindi_and_english_symptom_recommendations_follow_user_language(self):
+        hindi = symptom_duration_recommendation(
+            "मुझे दो महीने से खांसी है", "Bahraich, Uttar Pradesh"
+        )
+        english = symptom_duration_recommendation(
+            "I have had a cough for two months", "Lucknow, Uttar Pradesh"
+        )
+        self.assertIn("जिला अस्पताल", hindi)
+        self.assertIn("district hospital", english)
+        self.assertIn("Lucknow", english)
+
+    def test_demo_websocket_uses_current_city_for_hinglish_symptom_reply(self):
+        with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
+            with TestClient(app) as client:
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Lucknow, Uttar Pradesh"})
+                    websocket.receive_json()
+                    websocket.send_json({
+                        "type": "text",
+                        "text": "Mujhe 1 months se jyada ho gye khanshi aa rhi hai",
+                        "city": "Lucknow, Uttar Pradesh",
+                    })
+                    self.assertEqual(websocket.receive_json()["type"], "user_transcript")
+                    response = websocket.receive_json()
+                    self.assertEqual(response["type"], "assistant_text")
+                    self.assertIn("Pulmonologist / Chest Specialist", response["text"])
+                    self.assertIn("Lucknow", response["text"])
 
 
 class LocationAwareProviderTests(unittest.TestCase):
