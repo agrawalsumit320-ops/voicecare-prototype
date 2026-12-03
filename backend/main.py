@@ -455,13 +455,14 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "mode": "live" if os.getenv("GOOGLE_API_KEY") else "text",
+        "google_key_found": bool(os.getenv("GOOGLE_API_KEY")),
+        "google_key_length": len(os.getenv("GOOGLE_API_KEY", "")),
+        "gemini_key_found": bool(os.getenv("GEMINI_API_KEY")),
         "model": os.getenv(
-            "GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+            "GEMINI_LIVE_MODEL",
+            "gemini-2.5-flash-native-audio-preview-12-2025"
         ),
-        "city": DEFAULT_CITY,
-        "provider_directory_configured": bool(os.getenv("CARE_PROVIDERS_JSON", "").strip()),
     }
-
 
 @app.get("/api/providers")
 async def providers() -> dict[str, Any]:
