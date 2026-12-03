@@ -178,6 +178,8 @@ class SymptomDurationFallbackTests(unittest.TestCase):
         examples = (
             ("migraine for 5 days", "migraine"),
             ("3 din se pet mein jalan", "pet mein jalan"),
+            ("blurred vision for 5 days", "blurred vision"),
+            ("5 din se gala kharab", "gala kharab"),
         )
         for phrase, symptom in examples:
             with self.subTest(phrase=phrase):
@@ -194,7 +196,12 @@ class SymptomDurationFallbackTests(unittest.TestCase):
                 with client.websocket_connect("/ws/voice") as websocket:
                     websocket.send_json({"type": "configure", "city": "Bahraich, Uttar Pradesh"})
                     self.assertEqual(websocket.receive_json()["type"], "mode")
-                    for phrase in ("migraine for 5 days", "3 din se pet mein jalan"):
+                    for phrase in (
+                        "migraine for 5 days",
+                        "3 din se pet mein jalan",
+                        "blurred vision for 5 days",
+                        "5 din se gala kharab",
+                    ):
                         with self.subTest(phrase=phrase):
                             websocket.send_json({
                                 "type": "text",

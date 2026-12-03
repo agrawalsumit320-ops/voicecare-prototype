@@ -214,7 +214,8 @@ SYMPTOM_SPECIALTIES = (
     (re.compile(r"pain|ache|dard|दर्द|पीड़ा", re.I), "General Physician", "pain", "dard", "दर्द", "A general physician can assess the symptom and decide whether a specialist is needed.", "सामान्य चिकित्सक लक्षण का आकलन करके ज़रूरत पड़ने पर विशेषज्ञ के पास भेज सकते हैं।", "General physician symptom assess karke zaroorat par specialist ko refer kar sakte hain."),
 )
 UNLISTED_SYMPTOMS = re.compile(
-    r"\b(?:migraine|migrain|sore throat|cold|flu|fatigue|tiredness|weakness|"
+    r"\b(?:migraine|migrain|blurred vision|blurry vision|vision problems?|sore throat|"
+    r"gala\s+kharab|gala\s+mein\s+kharash|cold|flu|fatigue|tiredness|weakness|"
     r"giddiness|constipation|acidity|heartburn|indigestion|bloating|itching|"
     r"burning|swelling|numbness|tingling|cramps?|toothache|earache|stiffness|"
     r"body ache|pet\s+(?:mein|me)\s+jalan|gale\s+mein\s+dard|thakan|kamzori|"
@@ -229,7 +230,8 @@ CONFIRMATION = re.compile(
 
 
 def symptom_duration_recommendation(text: str, city: str) -> str | None:
-    if not SYMPTOM_DURATION.search(text):
+    duration_match = SYMPTOM_DURATION.search(text)
+    if not duration_match:
         return None
 
     match = next(
@@ -242,12 +244,28 @@ def symptom_duration_recommendation(text: str, city: str) -> str | None:
         symptom_match = UNLISTED_SYMPTOMS.search(text)
         has_symptom_context = re.search(
             r"\b(?:i have|i've had|having|suffering|mujhe|mere|meri|mera|ho raha|ho rahi|"
-            r"problem|symptom|pain|dard)\b|[\u0900-\u097f]",
+            r"problem|symptom|pain|dard|vision|sight|eye|throat|gala|kharab|body|health)\b|"
+            r"[\u0900-\u097f]",
             text,
             re.I,
         )
         if not symptom_match and not has_symptom_context:
-            return None
+            remainder = f"{text[:duration_match.start()]} {text[duration_match.end():]}"
+            remainder = re.sub(
+                r"\b(?:since|for|se|ago|last|the|day|days|week|weeks|month|months|"
+                r"year|years|din|dino|hafte|hafton|mahine|mahinon|saal)\b",
+                " ",
+                remainder,
+                flags=re.I,
+            )
+            non_symptom_context = re.search(
+                r"\b(?:travel(?:ling|ing|led)?|trip|stay(?:ing|ed)?|visit(?:ing|ed)?|"
+                r"moved|arrived|working|living|studying)\b",
+                text,
+                re.I,
+            )
+            if not re.search(r"[\w\u0900-\u097f]{2,}", remainder) or non_symptom_context:
+                return None
         symptom_label = symptom_match.group(0) if symptom_match else "symptoms"
         match = (
             "General Physician",
