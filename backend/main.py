@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
@@ -556,7 +556,14 @@ async def providers() -> dict[str, Any]:
         return {"city": DEFAULT_CITY or None, "providers": configured_providers()}
     except ValueError as exc:
         return {"providers": [], "error": str(exc)}
-
+@app.post("/api/upload-report")
+async def upload_report(file: UploadFile = File(...)):
+    return {
+        "success": True,
+        "filename": file.filename,
+        "content_type": file.content_type,
+        "message": "Report uploaded successfully"
+    }
 
 @app.websocket("/ws/voice")
 async def voice_socket(websocket: WebSocket) -> None:
