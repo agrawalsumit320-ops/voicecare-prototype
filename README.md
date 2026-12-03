@@ -33,6 +33,7 @@ Open http://localhost:5173. Without a Google API key, the text and browser speec
 4. To finalize a sandbox booking, connect Gemini Live, hear that read-back, then verbally say “Yes” or “Confirm.” A typed confirmation is deliberately rejected.
 5. Try “Can you check my ABHA profile?” or “I have chest pain” to view the consent and emergency cards.
 6. Ask “Mujhe stage 4 ka leukemia hai, ilaj kaha se karana chahiye aur kitna kharcha aayega” to view the illustrative tertiary-care referral, travel, and cost-planning card. Verify all centers, availability, routes, and costs directly; this is not a diagnosis or treatment estimate.
+7. Try “5 din se ulti” or “I have had a cough for five days” with a selected city to see a structured specialist, referral-city, train/bus, OPD, local-ride, and patient-stay plan. All facilities, fares, and availability are illustrative demo guidance, not live results.
 
 Browser speech input supports Hindi (India) and English (India), including in demo mode. With Gemini Live connected, the central microphone streams 16 kHz PCM over a WebSocket and plays returned 24 kHz PCM chunks immediately. Speaking over playback flushes active audio and sends an interruption event; Gemini’s native voice-activity handling processes the new input.
 

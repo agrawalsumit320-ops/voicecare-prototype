@@ -55,7 +55,7 @@ function getJourneyCosts(consultationFee: number, distanceKm: number) {
 }
 
 function isCareJourneyRequest(text: string) {
-  return /\b(doctor|clinic|specialist|find care|find a doctor|search for|pain|ache|fever|cough|cold|sore throat|rash|dizz(?:y|iness)|nausea|vomit|injury|symptom|sick|unwell|breathing|headache|diarrh(?:ea|oea))\b|डॉक्टर|अस्पताल|इलाज|उपचार/i.test(text);
+  return /\b(doctor|clinic|specialist|find care|find a doctor|search for|pain|ache|fever|cough|cold|sore throat|rash|dizz(?:y|iness)|nausea|vomit|vomiting|injury|symptom|sick|unwell|breathing|headache|diarrh(?:ea|oea)|ulti|khanshi|khansi|bukhar)\b|डॉक्टर|अस्पताल|इलाज|उपचार|उल्टी|खांसी|बुखार/i.test(text);
 }
 
 function detectTertiaryCare(text: string): string | null {
@@ -77,6 +77,25 @@ function detectTertiaryCare(text: string): string | null {
 
 function formatTime() {
   return new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date());
+}
+
+function AssistantResponse({ text }: { text: string }) {
+  const sections = text.split(/(?=^## )/m).filter(Boolean);
+  if (sections.length < 2 && !text.startsWith("## ")) return <div className="assistant-response">{text}</div>;
+
+  return (
+    <div className="assistant-response">
+      {sections.map((section, index) => {
+        const [heading, ...lines] = section.trim().split("\n");
+        return (
+          <section className="assistant-section" key={`${heading}-${index}`}>
+            <h3>{heading.replace(/^##\s*/, "")}</h3>
+            <p>{lines.join(" ").trim()}</p>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 function App() {
@@ -498,7 +517,7 @@ function App() {
           {(userCaption || caption) && (
             <section className="captions" aria-live="polite">
               {userCaption && <div className="user-caption"><span>YOU</span>{userCaption}</div>}
-              {caption && <div className="assistant-caption"><span>HealNav AI</span>{caption}</div>}
+              {caption && <div className="assistant-caption"><span>HealNav AI</span><AssistantResponse text={caption} /></div>}
             </section>
           )}
 

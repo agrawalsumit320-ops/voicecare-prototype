@@ -118,7 +118,7 @@ SYSTEM_PROMPT = """You are HealNav AI, an empathetic healthcare navigator for pe
 
 Speak in concise, natural, one-question-at-a-time turns. Automatically follow the user's language and code-switch naturally across Hindi, English, Hinglish, and regional Indian languages. Do not ask the user to select a language.
 
-When a user describes a symptom and how long it has lasted, respond empathetically in the exact language they used (Hindi, Hinglish, or English). Recommend the appropriate kind of medical specialist based on the symptom and duration (for example, a cough lasting over a month should be assessed by a Pulmonologist / Chest Specialist or General Physician). Use the patient's most recently selected city to suggest a realistic local care setting, such as a district hospital, local clinic, or relevant specialist in that city; do not invent provider names or claim availability. Briefly advise urgent care for red flags such as high fever, unexplained weight loss, blood, or severe/worsening symptoms.
+When a user describes a symptom and how long it has lasted, respond in their language with a structured care-and-travel plan: the appropriate specialist and why, whether the demo directory has a matching local listing (never imply live availability), a suitable referral city and example hospitals if not confirmed locally, indicative train/bus fares and IRCTC/RedBus guidance, OPD/appointment advice, indicative Ola/Uber/Rapido station-to-hospital and hospital-to-lab rides, and patient-friendly stay options. Clearly label all directory results, facilities, travel fares, ride fares, and timings as illustrative and unverified; never invent live schedules or appointments. Seek urgent care for red flags such as high fever, unexplained weight loss, blood, or severe/worsening symptoms.
 
 SAFETY: If the user reports chest pain, severe breathlessness, stroke signs (face drooping, arm weakness, speech difficulty), unconsciousness, severe bleeding, or another immediate danger, stop routine triage and immediately tell them to call India's ambulance number 108 or 112 and go to the nearest emergency ward. Do not delay for questions or booking. The interface displays emergency contacts and the nearest listed emergency ward in the user's city.
 
@@ -191,8 +191,8 @@ RED_FLAGS = re.compile(
     re.IGNORECASE,
 )
 SYMPTOM_DURATION = re.compile(
-    r"\b\d+\s*(?:days?|weeks?|months?|years?|din|dino|hafte?|hafton|mahine?|mahinon|saal)\b|"
-    r"\b(?:one|two|three|four|five|several|few|ek|do|teen|chaar|kai)\s+"
+    r"\b[\d०-९]+\s*(?:days?|weeks?|months?|years?|din|dino|दिन|हफ्ते?|हफ़्ते?|सप्ताह|महीने?|माह|साल)\b|"
+    r"\b(?:one|two|three|four|five|several|few|ek|do|teen|chaar|paanch|kai)\s+"
     r"(?:days?|weeks?|months?|years?|din|dino|hafte?|hafton|mahine?|mahinon|saal)\b|"
     r"\b(?:since|for)\s+(?:the\s+)?(?:last\s+)?(?:few\s+|several\s+)?"
     r"(?:days?|weeks?|months?|years?|day|week|month|year)\b|"
@@ -202,12 +202,25 @@ SYMPTOM_DURATION = re.compile(
     re.IGNORECASE,
 )
 SYMPTOM_SPECIALTIES = (
-    (re.compile(r"cough|khanshi|khansi|khaansi|खांसी|खाँसी", re.I), "Pulmonologist / Chest Specialist or General Physician", "cough", "khansi", "खांसी"),
-    (re.compile(r"fever|bukhar|बुखार|ज्वर", re.I), "General Physician / Internal Medicine Physician", "fever", "bukhar", "बुखार"),
-    (re.compile(r"headache|head pain|sar dard|sir dard|सिर दर्द|सर दर्द", re.I), "General Physician; Neurologist if persistent or severe", "headache", "sir dard", "सिरदर्द"),
-    (re.compile(r"stomach|abdominal|pet dard|पेट दर्द|पेट में दर्द", re.I), "General Physician / Gastroenterologist", "stomach pain", "pet dard", "पेट दर्द"),
-    (re.compile(r"joint|knee|back pain|ghutne ka dard|jodon ka dard|जोड़ों का दर्द|घुटने का दर्द|कमर दर्द", re.I), "General Physician / Orthopedic Specialist", "joint or back pain", "jodon ya kamar ka dard", "जोड़ों या कमर का दर्द"),
-    (re.compile(r"pain|ache|dard|दर्द|पीड़ा", re.I), "General Physician", "pain", "dard", "दर्द"),
+    (re.compile(r"cough|khanshi|khansi|khaansi|खांसी|खाँसी", re.I), "Pulmonologist / Chest Specialist or General Physician", "cough", "khansi", "खांसी", "A chest specialist can assess persistent cough and decide whether further evaluation is needed.", "छाती के विशेषज्ञ लगातार खांसी की जांच करके आगे की जांच की ज़रूरत तय कर सकते हैं।", "Chest specialist lagataar khansi assess karke aage ki jaanch decide kar sakte hain."),
+    (re.compile(r"fever|bukhar|बुखार|ज्वर", re.I), "General Physician / Internal Medicine Physician", "fever", "bukhar", "बुखार", "A physician can assess persistent fever and determine whether further evaluation is needed.", "चिकित्सक लगातार बुखार का आकलन करके आगे की जांच की ज़रूरत तय कर सकते हैं।", "Physician lagataar bukhar assess karke aage ki jaanch decide kar sakte hain."),
+    (re.compile(r"vomit|ulti|उल्टी|nausea|जी मिचल", re.I), "General Physician / Gastroenterologist", "vomiting or nausea", "ulti ya nausea", "उल्टी या मतली", "A physician can assess persistent vomiting, hydration, and whether a digestive specialist is needed.", "चिकित्सक लगातार उल्टी और शरीर में पानी की कमी का आकलन करके ज़रूरत पर पाचन विशेषज्ञ के पास भेज सकते हैं।", "Physician lagataar ulti aur hydration assess karke zaroorat par digestive specialist ko refer kar sakte hain."),
+    (re.compile(r"diarrh|loose motion|dast|दस्त|दस्त लगना", re.I), "General Physician / Gastroenterologist", "diarrhea", "loose motions", "दस्त", "A physician can assess persistent diarrhea and dehydration risk, then decide whether a digestive specialist is needed.", "चिकित्सक लगातार दस्त और पानी की कमी के जोखिम का आकलन करके आगे का इलाज तय कर सकते हैं।", "Physician lagataar loose motions aur dehydration risk assess karke aage ka care decide kar sakte hain."),
+    (re.compile(r"headache|head pain|sar dard|sir dard|सिर दर्द|सर दर्द", re.I), "General Physician; Neurologist if persistent or severe", "headache", "sir dard", "सिरदर्द", "A physician can assess persistent headache and refer to a neurologist if appropriate.", "चिकित्सक लगातार सिरदर्द का आकलन करके ज़रूरत पड़ने पर न्यूरोलॉजिस्ट के पास भेज सकते हैं।", "Physician lagataar sir dard assess karke zaroorat par neurologist ko refer kar sakte hain."),
+    (re.compile(r"stomach|abdominal|pet dard|पेट दर्द|पेट में दर्द", re.I), "General Physician / Gastroenterologist", "stomach pain", "pet dard", "पेट दर्द", "A physician can assess persistent abdominal pain and decide whether a digestive specialist is needed.", "चिकित्सक लगातार पेट दर्द का आकलन करके पाचन विशेषज्ञ की ज़रूरत तय कर सकते हैं।", "Physician lagataar pet dard assess karke digestive specialist ki zaroorat decide kar sakte hain."),
+    (re.compile(r"joint|knee|back pain|ghutne ka dard|jodon ka dard|जोड़ों का दर्द|घुटने का दर्द|कमर दर्द", re.I), "General Physician / Orthopedic Specialist", "joint or back pain", "jodon ya kamar ka dard", "जोड़ों या कमर का दर्द", "A physician can assess persistent joint or back pain and refer to an orthopedic specialist if appropriate.", "चिकित्सक लगातार जोड़ों या कमर के दर्द का आकलन करके ज़रूरत पर हड्डी विशेषज्ञ के पास भेज सकते हैं।", "Physician persistent joint/back pain assess karke zaroorat par orthopedic specialist ko refer kar sakte hain."),
+    (re.compile(r"rash|skin|itch|khujli|दाने|खुजली|त्वचा", re.I), "General Physician / Dermatologist", "skin symptoms", "skin problem", "त्वचा की समस्या", "A physician can assess persistent skin symptoms and refer to a dermatologist if appropriate.", "चिकित्सक त्वचा की समस्या का आकलन करके ज़रूरत पड़ने पर त्वचा विशेषज्ञ के पास भेज सकते हैं।", "Physician skin problem assess karke zaroorat par dermatologist ko refer kar sakte hain."),
+    (re.compile(r"dizz|chakkar|चक्कर", re.I), "General Physician", "dizziness", "chakkar", "चक्कर", "A physician can assess persistent dizziness and decide whether specialist evaluation is needed.", "चिकित्सक लगातार चक्कर का आकलन करके आगे की जांच की ज़रूरत तय कर सकते हैं।", "Physician lagataar chakkar assess karke aage ki jaanch decide kar sakte hain."),
+    (re.compile(r"pain|ache|dard|दर्द|पीड़ा", re.I), "General Physician", "pain", "dard", "दर्द", "A general physician can assess the symptom and decide whether a specialist is needed.", "सामान्य चिकित्सक लक्षण का आकलन करके ज़रूरत पड़ने पर विशेषज्ञ के पास भेज सकते हैं।", "General physician symptom assess karke zaroorat par specialist ko refer kar sakte hain."),
+)
+UNLISTED_SYMPTOMS = re.compile(
+    r"\b(?:migraine|migrain|blurred vision|blurry vision|vision problems?|sore throat|"
+    r"gala\s+kharab|gala\s+mein\s+kharash|cold|flu|fatigue|tiredness|weakness|"
+    r"giddiness|constipation|acidity|heartburn|indigestion|bloating|itching|"
+    r"burning|swelling|numbness|tingling|cramps?|toothache|earache|stiffness|"
+    r"body ache|pet\s+(?:mein|me)\s+jalan|gale\s+mein\s+dard|thakan|kamzori|"
+    r"jalan|sujan|kabz|gas)\b|माइग्रेन|गले में दर्द|जलन|थकान|कमजोरी|सूजन|कब्ज़?",
+    re.I,
 )
 CONFIRMATION = re.compile(
     r"^\s*(?:(?:yes|yeah|yep)(?:\s*[,!.]?\s*(?:confirm(?: it)?|please|go ahead|book it|do it))?"
@@ -217,44 +230,149 @@ CONFIRMATION = re.compile(
 
 
 def symptom_duration_recommendation(text: str, city: str) -> str | None:
-    if not SYMPTOM_DURATION.search(text):
+    duration_match = SYMPTOM_DURATION.search(text)
+    if not duration_match:
         return None
 
     match = next(
-        ((specialty, english_symptom, hinglish_symptom, hindi_symptom)
-         for pattern, specialty, english_symptom, hinglish_symptom, hindi_symptom in SYMPTOM_SPECIALTIES
+        ((specialty, english_symptom, hinglish_symptom, hindi_symptom, reason_en, reason_hi, reason_hinglish)
+         for pattern, specialty, english_symptom, hinglish_symptom, hindi_symptom, reason_en, reason_hi, reason_hinglish in SYMPTOM_SPECIALTIES
          if pattern.search(text)),
         None,
     )
-    if not match:
-        return None
+    if match is None:
+        symptom_match = UNLISTED_SYMPTOMS.search(text)
+        has_symptom_context = re.search(
+            r"\b(?:i have|i've had|having|suffering|mujhe|mere|meri|mera|ho raha|ho rahi|"
+            r"problem|symptom|pain|dard|vision|sight|eye|throat|gala|kharab|body|health)\b|"
+            r"[\u0900-\u097f]",
+            text,
+            re.I,
+        )
+        if not symptom_match and not has_symptom_context:
+            remainder = f"{text[:duration_match.start()]} {text[duration_match.end():]}"
+            remainder = re.sub(
+                r"\b(?:since|for|se|ago|last|the|day|days|week|weeks|month|months|"
+                r"year|years|din|dino|hafte|hafton|mahine|mahinon|saal)\b",
+                " ",
+                remainder,
+                flags=re.I,
+            )
+            non_symptom_context = re.search(
+                r"\b(?:travel(?:ling|ing|led)?|trip|stay(?:ing|ed)?|visit(?:ing|ed)?|"
+                r"moved|arrived|working|living|studying)\b",
+                text,
+                re.I,
+            )
+            if not re.search(r"[\w\u0900-\u097f]{2,}", remainder) or non_symptom_context:
+                return None
+        symptom_label = symptom_match.group(0) if symptom_match else "symptoms"
+        match = (
+            "General Physician",
+            symptom_label,
+            symptom_label,
+            symptom_label if re.search(r"[\u0900-\u097f]", symptom_label) else "लक्षण",
+            "A general physician can assess persistent symptoms and decide whether a specialist is needed.",
+            "सामान्य चिकित्सक लगातार बने लक्षणों का आकलन करके ज़रूरत पड़ने पर विशेषज्ञ के पास भेज सकते हैं।",
+            "General physician persistent symptoms assess karke zaroorat par specialist ko refer kar sakte hain.",
+        )
 
-    specialty, english_symptom, hinglish_symptom, hindi_symptom = match
+    specialty, english_symptom, hinglish_symptom, hindi_symptom, reason_en, reason_hi, reason_hinglish = match
     city_name = city.split(",", 1)[0].strip() or DEFAULT_CITY.split(",", 1)[0]
+    state_name = city.split(",", 1)[1].strip().lower() if "," in city else ""
+    referral_city = "Lucknow" if state_name in ("uttar pradesh", "up") or city_name.lower() in (
+        "bahraich", "gorakhpur", "kanpur", "varanasi", "prayagraj", "ayodhya", "lucknow",
+    ) else "Delhi"
+    hospitals = (
+        "KGMU, SGPGI, and Dr. Ram Manohar Lohia Institute of Medical Sciences"
+        if referral_city == "Lucknow"
+        else "AIIMS New Delhi, Safdarjung Hospital, and Dr. Ram Manohar Lohia Hospital"
+    )
+    primary_specialty = specialty.split(" or ")[0].split(" / ")[0].split(";")[0].strip()
+    matching_local = [
+        provider for provider in PROVIDERS
+        if city_name.lower() in provider["address"].lower()
+        and primary_specialty.lower() in provider["specialty"].lower()
+    ]
     has_devanagari = bool(re.search(r"[\u0900-\u097f]", text))
     is_hinglish = not has_devanagari and bool(
-        re.search(r"\b(?:mujhe|khanshi|khansi|khaansi|bukhar|dard|mahine|din|haft|se|ho rahi|ho rha)\b", text, re.I)
+        re.search(r"\b(?:mujhe|khanshi|khansi|khaansi|bukhar|ulti|dard|mahine|din|haft|se|ho rahi|ho rha)\b", text, re.I)
     )
 
     if has_devanagari:
         return (
-            f"इतने समय से {hindi_symptom} होना परेशान करने वाला हो सकता है। मैं निदान नहीं कर सकता/सकती, "
-            f"लेकिन इसके लिए जल्द {specialty} से जांच करवाएं। {city_name} में जिला अस्पताल या स्थानीय "
-            f"क्लिनिक से शुरुआत करें। तेज बुखार, बिना कारण वजन घटना, खून आना, या सांस लेने में गंभीर "
-            "दिक्कत हो तो तुरंत आपातकालीन चिकित्सा लें।"
+            f"## देखभाल की योजना\n"
+            f"आपको इतने समय से {hindi_symptom} हो रहा है। मैं निदान नहीं कर सकता/सकती। {specialty} से "
+            f"जांच करवाएं, क्योंकि {reason_hi}\n\n"
+            f"## आपके शहर में उपलब्धता\n"
+            f"{city_name} की डेमो सूची में {primary_specialty} "
+            f"{'विकल्प की एक नमूना प्रविष्टि है' if matching_local else 'की कोई पुष्टि की हुई प्रविष्टि नहीं है'}; वास्तविक डॉक्टर या OPD उपलब्धता लाइव जांची नहीं जाती। "
+            "पहले जिला अस्पताल/स्थानीय क्लिनिक से पूछें।\n\n"
+            f"## नज़दीकी विशेषज्ञ केंद्र\n"
+            f"{referral_city} एक संभावित बड़े मेडिकल हब के रूप में देखें। उदाहरण: {hospitals}। "
+            "ये रेफ़रल सुझाव हैं, रैंकिंग या अपॉइंटमेंट की पुष्टि नहीं।\n\n"
+            f"## दूसरे शहर की यात्रा\n"
+            "ट्रेन: IRCTC पर तारीख, स्टेशन और सीट देखें; स्लीपर/3A का मोटा एकतरफ़ा बजट ₹300–₹1,500 रखें। "
+            "बस: RedBus पर रूट और ऑपरेटर देखें; मोटा बजट ₹500–₹2,000। किराया दूरी, तारीख और सीट से बदलेगा—बुकिंग से पहले जांचें।\n\n"
+            "## OPD और अपॉइंटमेंट\n"
+            "अस्पताल की वेबसाइट/फोन से विशेषज्ञ OPD का दिन-समय, पंजीकरण, रेफ़रल और रिपोर्ट साथ लाने की जरूरत पहले पूछें; समय बदल सकता है।\n\n"
+            "## स्टेशन, अस्पताल और लैब तक स्थानीय सफ़र\n"
+            "Ola/Uber/Rapido पर स्टेशन→अस्पताल के लिए लगभग ₹100–₹400 और अस्पताल→लैब के लिए ₹80–₹250 का उदाहरण बजट रखें। "
+            "ऐप में लाइव किराया और उपलब्धता तुलना करें; Rapido बाइक पर सामान/आराम की जरूरत भी देखें।\n\n"
+            "## मरीज और साथ आने वाले के लिए ठहरना\n"
+            "अस्पताल के patient-helpdesk से धर्मशाला/अटेंडेंट हॉस्टल पूछें; पास के बजट गेस्टहाउस/होटल के किराये और पहुंच की पुष्टि सीधे करें।\n\n"
+            "## कब तुरंत मदद लें\n"
+            "खून, बेहोशी, तेज़ बिगड़ते लक्षण, पानी न टिकना/गंभीर निर्जलीकरण, सांस की गंभीर तकलीफ या सीने में दर्द हो तो यात्रा की योजना न बनाएं—तुरंत स्थानीय इमरजेंसी सेवा लें।\n\n"
+            "सभी किराये और उपलब्धता डेमो अनुमान हैं; यह निदान या चिकित्सा सलाह नहीं है।"
         )
     if is_hinglish:
         return (
-            f"Itne time se {hinglish_symptom} rehna pareshan kar sakta hai. Main diagnosis nahi kar sakta/sakti, "
-            f"lekin aap jald {specialty} ko dikhaiye. {city_name} mein district hospital ya local clinic "
-            "se shuru karein. Tez bukhar, bina wajah weight loss, blood, ya saans lene mein zyada dikkat "
-            "ho to turant emergency care lein."
+            f"## Care plan\n"
+            f"Itne time se {hinglish_symptom} rehna pareshaan kar sakta hai. Main diagnosis nahi kar sakta/sakti. "
+            f"{specialty} ko dikhaiye, kyunki {reason_hinglish}\n\n"
+            f"## Aapke city mein availability\n"
+            f"{city_name} ki demo directory mein {primary_specialty} "
+            f"{'option ki ek sample entry hai' if matching_local else 'ki koi confirmed entry nahi hai'}; live doctor/OPD availability check nahi hoti. "
+            "District hospital ya local clinic se pehle poochhein.\n\n"
+            f"## Nearby specialist hub\n"
+            f"{referral_city} ek possible medical hub hai. Example hospitals: {hospitals}. "
+            "Yeh referral suggestions hain, ranking ya appointment confirmation nahi.\n\n"
+            "## Intercity travel\n"
+            "Train: IRCTC par date, station aur seat check karein; sleeper/3A ka one-way budget approx ₹300–₹1,500. "
+            "Bus: RedBus par route/operator dekhein; approx ₹500–₹2,000. Fare distance/date/seat ke hisaab se badlega—booking se pehle verify karein.\n\n"
+            "## Doctor OPD & appointment\n"
+            "Hospital ko call/website se specialist OPD day-time, registration, referral aur reports ki requirement confirm karein; timings badal sakte hain.\n\n"
+            "## Station, hospital aur lab ke liye local cab\n"
+            "Ola/Uber/Rapido par station→hospital ke liye approx ₹100–₹400 aur hospital→lab ₹80–₹250 ka sample budget rakhein. "
+            "Live fare/availability compare karein; Rapido bike par luggage/comfort consider karein.\n\n"
+            "## Patient-friendly stay\n"
+            "Hospital helpdesk se dharamshala/attendant hostel poochhein; paas ke budget guesthouse/hotel ka rate aur access directly verify karein.\n\n"
+            "## Urgent warning signs\n"
+            "Tez bukhar, blood, behoshi, symptoms ka tezi se bigadna, paani na rukna/severe dehydration, saans mein severe dikkat ya chest pain ho to travel plan na karein—local emergency help lein.\n\n"
+            "Fares aur availability demo estimates hain; yeh diagnosis ya medical advice nahi hai."
         )
     return (
-        f"I’m sorry you’ve been dealing with {english_symptom} for so long. I can’t diagnose you, but please arrange "
-        f"a timely assessment with a {specialty}. In {city_name}, start with a district hospital or local "
-        "clinic. Seek urgent care if you have a high fever, unexplained weight loss, blood, or severe "
-        "breathing difficulty."
+        f"## Care plan\n"
+        f"I’m sorry you’ve had {english_symptom} for this long. I can’t diagnose you; arrange an assessment with a "
+        f"{specialty}, because {reason_en}\n\n"
+        f"## Availability in your city\n"
+        f"The demo directory {'has a sample listing for the ' + primary_specialty + ' option' if matching_local else 'has no confirmed listing for a ' + primary_specialty} in {city_name}; "
+        "it does not check live doctors or OPD availability. Start by asking a district hospital or local clinic.\n\n"
+        f"## Nearby specialist hub\n"
+        f"{referral_city} is a possible major medical hub. Example hospitals: {hospitals}. "
+        "These are referral suggestions, not a ranking or confirmed appointment.\n\n"
+        "## Intercity travel\n"
+        "Train: check date, station, and seats on IRCTC; indicative one-way Sleeper/3A budget ₹300–₹1,500. "
+        "Bus: compare route and operators on RedBus; indicative budget ₹500–₹2,000. Fares vary by origin, date, and seat—verify before booking.\n\n"
+        "## Doctor OPD & appointment\n"
+        "Call the hospital or check its official site for specialist OPD days/hours, registration, referral requirements, and reports to bring; timings can change.\n\n"
+        "## Local rides: station, hospital & lab\n"
+        "Compare Ola, Uber, and Rapido: illustrative station→hospital ₹100–₹400; hospital→diagnostic lab ₹80–₹250. Check live fare and availability; consider luggage and comfort before choosing a Rapido bike.\n\n"
+        "## Patient-friendly stay\n"
+        "Ask the hospital helpdesk about a dharamshala or attendant hostel; verify rates and access for nearby budget guesthouses/hotels directly.\n\n"
+        "## Seek urgent help\n"
+        "For a high fever, blood, fainting, rapidly worsening symptoms, inability to keep fluids down/severe dehydration, severe breathing trouble, or chest pain, skip travel planning and seek local emergency care now.\n\n"
+        "All fares and availability are illustrative demo estimates, not verified live data or medical advice."
     )
 
 

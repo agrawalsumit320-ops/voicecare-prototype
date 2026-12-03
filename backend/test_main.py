@@ -158,6 +158,63 @@ class SymptomDurationFallbackTests(unittest.TestCase):
         self.assertIn("district hospital", english)
         self.assertIn("Lucknow", english)
 
+    def test_short_hinglish_and_hindi_symptom_phrases_get_a_complete_plan(self):
+        examples = (
+            ("5 din se ulti", "General Physician / Gastroenterologist", "IRCTC", "RedBus"),
+            ("5 din se khanshi", "Pulmonologist / Chest Specialist", "Ola", "Rapido"),
+            ("मुझे ५ दिन से बुखार है", "General Physician / Internal Medicine Physician", "OPD", "दूसरे शहर की यात्रा"),
+        )
+        for phrase, specialist, travel_option, local_ride in examples:
+            with self.subTest(phrase=phrase):
+                reply = symptom_duration_recommendation(phrase, "Bahraich, Uttar Pradesh")
+                self.assertIsNotNone(reply)
+                self.assertIn(specialist, reply)
+                self.assertIn("Bahraich", reply)
+                self.assertIn("उपलब्धता" if "मुझे" in phrase else "availability", reply)
+                self.assertIn(travel_option, reply)
+                self.assertIn(local_ride, reply)
+
+    def test_unlisted_english_and_hinglish_symptoms_get_structured_plans(self):
+        examples = (
+            ("migraine for 5 days", "migraine"),
+            ("3 din se pet mein jalan", "pet mein jalan"),
+            ("blurred vision for 5 days", "blurred vision"),
+            ("5 din se gala kharab", "gala kharab"),
+        )
+        for phrase, symptom in examples:
+            with self.subTest(phrase=phrase):
+                reply = symptom_duration_recommendation(phrase, "Bahraich, Uttar Pradesh")
+                self.assertIsNotNone(reply)
+                self.assertIn(symptom, reply.lower())
+                self.assertIn("General Physician", reply)
+                self.assertIn("IRCTC", reply)
+                self.assertIn("Patient-friendly stay", reply)
+
+    def test_demo_websocket_returns_structured_plan_for_unlisted_symptoms(self):
+        with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
+            with TestClient(app) as client:
+                with client.websocket_connect("/ws/voice") as websocket:
+                    websocket.send_json({"type": "configure", "city": "Bahraich, Uttar Pradesh"})
+                    self.assertEqual(websocket.receive_json()["type"], "mode")
+                    for phrase in (
+                        "migraine for 5 days",
+                        "3 din se pet mein jalan",
+                        "blurred vision for 5 days",
+                        "5 din se gala kharab",
+                    ):
+                        with self.subTest(phrase=phrase):
+                            websocket.send_json({
+                                "type": "text",
+                                "text": phrase,
+                                "city": "Bahraich, Uttar Pradesh",
+                            })
+                            self.assertEqual(websocket.receive_json()["type"], "user_transcript")
+                            response = websocket.receive_json()
+                            self.assertEqual(response["type"], "assistant_text")
+                            self.assertIn("## Care plan", response["text"])
+                            self.assertIn("IRCTC", response["text"])
+                            self.assertIn("Patient-friendly stay", response["text"])
+
     def test_demo_websocket_uses_current_city_for_hinglish_symptom_reply(self):
         with patch.dict("os.environ", {"GOOGLE_API_KEY": ""}):
             with TestClient(app) as client:
@@ -173,6 +230,9 @@ class SymptomDurationFallbackTests(unittest.TestCase):
                     response = websocket.receive_json()
                     self.assertEqual(response["type"], "assistant_text")
                     self.assertIn("Pulmonologist / Chest Specialist", response["text"])
+                    self.assertIn("IRCTC", response["text"])
+                    self.assertIn("RedBus", response["text"])
+                    self.assertIn("Patient-friendly stay", response["text"])
                     self.assertIn("Lucknow", response["text"])
 
 
