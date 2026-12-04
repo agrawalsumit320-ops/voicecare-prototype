@@ -102,13 +102,7 @@ function App() {
   const [latency, setLatency] = useState<number | null>(null);
   const [tokens, setTokens] = useState({ prompt: 0, response: 0 });
   const [triageFile, setTriageFile] = useState<File | null>(null);
-  const [tokens, setTokens] = useState({
-  prompt: 0,
-  response: 0
-});
-
-const [triageFile, setTriageFile] = useState<File | null>(null);
-
+  
 const [costData, setCostData] = useState<any>(null);
 
 const socketRef = useRef<WebSocket | null>(null);
