@@ -534,8 +534,8 @@ Cost Estimate <span>↗</span>
             <p className="referral-specialty"><b>Service to ask about:</b> {tertiaryReferral.specialty}</p>
             <p className="referral-route">Ask the clinician for an appropriate facility and referral. Verify services, eligibility, costs, and appointment availability through official provider channels.</p>
           </article>}
-          {(providers.length > 0 || providerMessage) && (   <article className="action-card providers-card">
-            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>CONFIGURED DIRECTORY{city ? ` · ${city.split(",")[0].toUpperCase()}` : ""}</small><h3> {(providers.length > 0 || providerMessage) && (   <article className="action-card providers-card"></h3></div><button onClick={() => { setProviders([]); setProviderMessage(""); }} aria-label="Dismiss"><X size={15} /></button></div>
+          {providers.length > 0 && (   <article className="action-card providers-card">
+            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>CONFIGURED DIRECTORY{city ? ` · ${city.split(",")[0].toUpperCase()}` : ""}</small><h3>Care provider listings</h3></h3></div><button onClick={() => { setProviders([]); setProviderMessage(""); }} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
               <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div>
               {provider.consultation_fee_inr !== undefined && <div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>provider-configured fee</small></div>}
