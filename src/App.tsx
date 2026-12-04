@@ -104,7 +104,7 @@ function App() {
   const [triageFile, setTriageFile] = useState<File | null>(null);
   
 const [costData, setCostData] = useState<any>(null);
-  const [triageResult, setTriageResult] = useState<any>(null);
+  
 
 const socketRef = useRef<WebSocket | null>(null);
 
@@ -219,9 +219,7 @@ const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
         setTertiaryReferral(null);
         setEmergency(data as Emergency);
         break;
-      case "triage_result":
-  setTriageResult(data);
-  break;
+      
 
 case "usage":
   setTokens({
@@ -550,30 +548,7 @@ Cost Estimate <span>↗</span>
             {providerMessage && <p className="directory-message">{providerMessage}</p>}
             <div className="card-foot"><ShieldCheck size={13} /> Listings are configured by the service operator. Verify details and availability directly.</div>
           </article>}
-          {triageResult && (
-  <article className="action-card">
-    <div className="action-title">
-      <div>
-        <small>AI TRIAGE</small>
-        <h3>Recommended Care Journey</h3>
-      </div>
-    </div>
-
-    <p>
-      Department:
-      <b> {triageResult.department}</b>
-    </p>
-
-    <p>
-      Urgency:
-      <b> {triageResult.urgency}</b>
-    </p>
-
-    <p>
-      Next Step:
-      <b> {triageResult.next_step}</b>
-    </p>
-  </article>
+         
 )}
           {costData && (
   <article className="action-card">
