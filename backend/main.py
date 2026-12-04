@@ -302,7 +302,23 @@ async def handle_text_message(
             text="Appointment availability and booking are not connected. Contact a provider through its official phone number or website to confirm.",
         )
         return
+if "fever" in normalized or "bukhar" in normalized:
+    await send_event(
+        websocket,
+        "triage_result",
+        department="General Medicine",
+        urgency="Moderate",
+        next_step="Consult physician within 24 hours"
+    )
 
+if "cough" in normalized or "khansi" in normalized:
+    await send_event(
+        websocket,
+        "triage_result",
+        department="General Medicine",
+        urgency="Low",
+        next_step="Monitor symptoms and consult if worsening"
+    )
     symptom_reply = symptom_duration_recommendation(text, state["city"])
     if symptom_reply:
         await send_event(websocket, "assistant_text", text=symptom_reply)
