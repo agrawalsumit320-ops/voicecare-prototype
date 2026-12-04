@@ -102,11 +102,28 @@ function App() {
   const [latency, setLatency] = useState<number | null>(null);
   const [tokens, setTokens] = useState({ prompt: 0, response: 0 });
   const [triageFile, setTriageFile] = useState<File | null>(null);
-  const socketRef = useRef<WebSocket | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const workletRef = useRef<AudioWorkletNode | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
+  const [tokens, setTokens] = useState({
+  prompt: 0,
+  response: 0
+});
+
+const [triageFile, setTriageFile] = useState<File | null>(null);
+
+const [costData, setCostData] = useState<any>(null);
+
+const socketRef = useRef<WebSocket | null>(null);
+
+const [costData, setCostData] = useState<any>(null);
+
+const socketRef = useRef<WebSocket | null>(null);
+
+const audioContextRef = useRef<AudioContext | null>(null);
+
+const workletRef = useRef<AudioWorkletNode | null>(null);
+
+const streamRef = useRef<MediaStream | null>(null);
+
+const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
   const nextPlayTimeRef = useRef(0);
   const turnStartedRef = useRef(0);
   const voiceStateRef = useRef<VoiceState>("idle");
@@ -383,7 +400,19 @@ function App() {
     if (micActive) stopMicrophone();
     else void startMicrophone();
   };
+const fetchCostEstimate = async () => {
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/cost-estimate`
+    );
 
+    const data = await response.json();
+
+    setCostData(data);
+  } catch (error) {
+    console.error(error);
+  }
+};
   const saveSettings = () => {
     if (speechRecognitionRef.current) {
       speechRecognitionRef.current.stop();
@@ -468,6 +497,12 @@ function App() {
 
           <div className="quick-prompts">
             <button type="button" onClick={() => sendMessage("Find a doctor")}>Find a doctor <span>↗</span></button>
+            <button
+type="button"
+onClick={fetchCostEstimate}
+>
+Cost Estimate <span>↗</span>
+</button>
             <button type="button" onClick={() => sendMessage("Can you check my ABHA profile?")}>Check my ABHA <span>↗</span></button>
             <button type="button" onClick={() => sendMessage("I have chest pain")}>I need urgent help <span>↗</span></button>
           </div>
@@ -517,6 +552,24 @@ function App() {
             {providerMessage && <p className="directory-message">{providerMessage}</p>}
             <div className="card-foot"><ShieldCheck size={13} /> Listings are configured by the service operator. Verify details and availability directly.</div>
           </article>}
+          {costData && (
+  <article className="action-card">
+    <div className="action-title">
+      <div>
+        <small>COST ESTIMATION</small>
+        <h3>Estimated Treatment Cost</h3>
+      </div>
+    </div>
+
+    <p>Consultation: ₹{costData.consultation}</p>
+    <p>Tests: ₹{costData.tests}</p>
+    <p>Travel: ₹{costData.travel}</p>
+
+    <hr />
+
+    <h3>Total Cost: ₹{costData.total}</h3>
+  </article>
+)}
           {triageFile && <article className="action-card triage-card">
             <div className="action-title"><span className="action-icon blue"><FileText size={15} /></span><div><small>DOCUMENT</small><h3>File selected</h3></div><button onClick={() => setTriageFile(null)} aria-label="Dismiss document"><X size={15} /></button></div>
             <div className="triage-warning">This file is not analyzed, uploaded, or stored by the service.</div>
