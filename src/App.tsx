@@ -219,12 +219,16 @@ const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
         setTertiaryReferral(null);
         setEmergency(data as Emergency);
         break;
-      case "usage":
-        case "triage_result":
+      case "triage_result":
   setTriageResult(data);
   break;
-        setTokens({ prompt: data.prompt_tokens || 0, response: data.response_tokens || 0 });
-        break;
+
+case "usage":
+  setTokens({
+    prompt: data.prompt_tokens || 0,
+    response: data.response_tokens || 0
+  });
+  break;
       case "interrupted":
         updateVoiceState(micActive ? "listening" : "idle");
         break;
@@ -518,7 +522,7 @@ Cost Estimate <span>↗</span>
 
       <footer className="footer"><span>BUILT FOR BHARAT <span className="footer-star">✳</span> MADE WITH CARE</span><span>English <i>·</i> हिन्दी <i>·</i> Hinglish</span></footer>
 
-      {({providers.length > 0 && ( || emergency || tertiaryReferral || triageFile) && (
+      {(providers.length > 0 || providerMessage || emergency || tertiaryReferral || triageFile) && (
         <div className="action-stack" aria-live="polite">
           {emergency && <article className="action-card emergency-card">
             <div className="action-title"><span className="emergency-icon"><PhoneCall size={16} /></span><div><small>URGENT · PLEASE ACT NOW</small><h3>Get emergency help</h3></div><button onClick={() => setEmergency(null)} aria-label="Dismiss"><X size={15} /></button></div>
@@ -532,7 +536,7 @@ Cost Estimate <span>↗</span>
             <p className="referral-specialty"><b>Service to ask about:</b> {tertiaryReferral.specialty}</p>
             <p className="referral-route">Ask the clinician for an appropriate facility and referral. Verify services, eligibility, costs, and appointment availability through official provider channels.</p>
           </article>}
-          {({providers.length > 0 && () && <article className="action-card providers-card">
+          {(providers.length > 0 || providerMessage) && (   <article className="action-card providers-card">
             <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>CONFIGURED DIRECTORY{city ? ` · ${city.split(",")[0].toUpperCase()}` : ""}</small><h3> {(providers.length > 0 || providerMessage) && (   <article className="action-card providers-card"></h3></div><button onClick={() => { setProviders([]); setProviderMessage(""); }} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
               <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div>
