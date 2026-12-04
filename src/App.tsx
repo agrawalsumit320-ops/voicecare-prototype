@@ -113,10 +113,6 @@ const [costData, setCostData] = useState<any>(null);
 
 const socketRef = useRef<WebSocket | null>(null);
 
-const [costData, setCostData] = useState<any>(null);
-
-const socketRef = useRef<WebSocket | null>(null);
-
 const audioContextRef = useRef<AudioContext | null>(null);
 
 const workletRef = useRef<AudioWorkletNode | null>(null);
