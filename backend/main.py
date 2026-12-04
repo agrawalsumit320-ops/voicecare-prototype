@@ -564,7 +564,14 @@ async def upload_report(file: UploadFile = File(...)):
         "content_type": file.content_type,
         "message": "Report uploaded successfully"
     }
-
+@app.get("/api/cost-estimate")
+async def cost_estimate():
+    return {
+        "consultation": 500,
+        "tests": 1200,
+        "travel": 300,
+        "total": 2000
+    }
 @app.websocket("/ws/voice")
 async def voice_socket(websocket: WebSocket) -> None:
     await websocket.accept()
