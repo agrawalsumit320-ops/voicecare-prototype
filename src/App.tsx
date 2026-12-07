@@ -535,21 +535,19 @@ Cost Estimate <span>↗</span>
             <p className="referral-route">Ask the clinician for an appropriate facility and referral. Verify services, eligibility, costs, and appointment availability through official provider channels.</p>
           </article>}
           {providers.length > 0 && (   <article className="action-card providers-card">
-            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>CONFIGURED DIRECTORY{city ? ` · ${city.split(",")[0].toUpperCase()}` : ""}</small><h3>Care provider listings</h3></h3></div><button onClick={() => { setProviders([]); setProviderMessage(""); }} aria-label="Dismiss"><X size={15} /></button></div>
+            <div className="action-title"><span className="action-icon green"><Stethoscope size={15} /></span><div><small>CONFIGURED DIRECTORY{city ? ` · ${city.split(",")[0].toUpperCase()}` : ""}</small><h3>Care provider listings</h3></div><button onClick={() => { setProviders([]); setProviderMessage(""); }} aria-label="Dismiss"><X size={15} /></button></div>
             <div className="provider-list">{providers.slice(0, 3).map((provider) => <div className="provider-row" key={provider.provider_id}>
               <div className="provider-avatar">{provider.doctor_name.slice(0, 1)}</div><div className="provider-info"><b>{provider.doctor_name}</b><span>{provider.specialty}</span><small>{provider.name} · {provider.address}</small></div>
               {provider.consultation_fee_inr !== undefined && <div className="provider-price"><b>₹{provider.consultation_fee_inr}</b><small>provider-configured fee</small></div>}
               <div className="provider-contact">
-                {provider.contact_phone && <a href={`tel:${provider.contact_phone}`}>Call provider</a>}
+                {provider.contact_phone && <a href={tel:${provider.contact_phone}}>Call provider</a>}
                 {provider.booking_url && <a href={provider.booking_url} target="_blank" rel="noreferrer">Appointments</a>}
                 {!provider.contact_phone && !provider.booking_url && provider.website && <a href={provider.website} target="_blank" rel="noreferrer">Provider website</a>}
               </div>
             </div>)}</div>
             {providerMessage && <p className="directory-message">{providerMessage}</p>}
             <div className="card-foot"><ShieldCheck size={13} /> Listings are configured by the service operator. Verify details and availability directly.</div>
-          </article>}
-         
-)}
+          </article>)}
           {costData && (
   <article className="action-card">
     <div className="action-title">
@@ -598,16 +596,16 @@ Cost Estimate <span>↗</span>
       {panelOpen && <div className="panel-backdrop" onClick={() => setPanelOpen(false)}>
         <aside className="system-panel" onClick={(event) => event.stopPropagation()}>
           <div className="panel-header"><div><span className="panel-eyebrow"><Activity size={13} /> SESSION STATUS</span><h2>System activity</h2></div><button className="close-panel" onClick={() => setPanelOpen(false)} aria-label="Close panel"><X size={18} /></button></div>
-          <div className="panel-mode"><span className={`mode-dot ${mode}`} />{mode === "live" ? "Gemini Live connected" : "Text and browser speech"}<span className="panel-model">{mode === "live" ? "LIVE AUDIO" : "TEXT INPUT"}</span></div>
+          <div className="panel-mode"><span className={mode-dot ${mode}} />{mode === "live" ? "Gemini Live connected" : "Text and browser speech"}<span className="panel-model">{mode === "live" ? "LIVE AUDIO" : "TEXT INPUT"}</span></div>
           <div className="metrics-grid">
-            <div className="metric"><span><Clock3 size={13} /> FIRST AUDIO</span><b>{latency ? `${latency} ms` : "—"}</b><small>round-trip, observed</small></div>
+            <div className="metric"><span><Clock3 size={13} /> FIRST AUDIO</span><b>{latency ? ${latency} ms : "—"}</b><small>round-trip, observed</small></div>
             <div className="metric"><span><AudioLines size={13} /> AUDIO</span><b>16k <i>→</i> 24k</b><small>PCM input / output</small></div>
             <div className="metric"><span><Activity size={13} /> PROMPT TOKENS</span><b>{tokens.prompt.toLocaleString("en-IN")}</b><small>current session</small></div>
             <div className="metric"><span><Sparkles size={13} /> RESPONSE TOKENS</span><b>{tokens.response.toLocaleString("en-IN")}</b><small>current session</small></div>
           </div>
           <div className="panel-section-heading"><span>TOOL CALLS & EVENTS</span><span>{logs.length} RECENT</span></div>
-          <div className="logs-list">{logs.length === 0 ? <div className="empty-logs"><Activity size={20} /><span>Start a conversation to see live events.</span></div> : logs.map((entry, index) => <details className="log-item" key={`${entry.time}-${index}`} open={index === 0 && entry.type === "tool_call"}>
-            <summary><span className={`log-mark ${entry.type === "tool_call" ? "tool" : ""}`} /><span className="log-type">{entry.type.replace(/_/g, " ")}</span><time>{entry.time}</time><ChevronDown size={13} /></summary>
+          <div className="logs-list">{logs.length === 0 ? <div className="empty-logs"><Activity size={20} /><span>Start a conversation to see live events.</span></div> : logs.map((entry, index) => <details className="log-item" key={${entry.time}-${index}} open={index === 0 && entry.type === "tool_call"}>
+            <summary><span className={log-mark ${entry.type === "tool_call" ? "tool" : ""}} /><span className="log-type">{entry.type.replace(/_/g, " ")}</span><time>{entry.time}</time><ChevronDown size={13} /></summary>
             <pre>{JSON.stringify(entry.payload, null, 2)}</pre>
           </details>)}</div>
           <div className="panel-safety"><ShieldCheck size={15} /><p><b>Clinical safety</b><br />Responses are not a diagnosis. Directory details must be verified with providers.</p></div>
@@ -619,3 +617,6 @@ Cost Estimate <span>↗</span>
 }
 
 export default App;
+
+
+
